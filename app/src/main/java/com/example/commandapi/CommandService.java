@@ -15,10 +15,10 @@ import android.os.PowerManager;
 import android.util.Log;
 
 /** Foreground service that keeps the command server alive: notification, wake and Wi-Fi locks, orientation sensor. */
-public class CameraService extends Service implements CommandServer.Listener {
+public class CommandService extends Service implements CommandServer.Listener {
 
-    private static final String TAG = "CameraService";
-    private static final String CHANNEL_ID = "camera_server";
+    private static final String TAG = "CommandService";
+    private static final String CHANNEL_ID = "command_server";
     private static final int NOTIFICATION_ID = 1;
 
     private DeviceOrientation orientation;
@@ -42,7 +42,7 @@ public class CameraService extends Service implements CommandServer.Listener {
             server.start();
             return START_STICKY; // Android restarts the service if it gets killed
         } catch (Exception e) {
-            Log.e(TAG, "Could not start the camera server", e); // e.g. a permission was refused
+            Log.e(TAG, "Could not start the command server", e); // e.g. a permission was refused
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -74,14 +74,14 @@ public class CameraService extends Service implements CommandServer.Listener {
     @SuppressWarnings("deprecation")
     private void acquireLocks() {
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
-        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CameraService:wake");
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CommandService:wake");
         wakeLock.setReferenceCounted(false);
         wakeLock.acquire();
 
         WifiManager wm = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
         boolean lowLatency = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q;
         int mode = lowLatency ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
-        wifiLock = wm.createWifiLock(mode, "CameraService:wifi");
+        wifiLock = wm.createWifiLock(mode, "CommandService:wifi");
         wifiLock.setReferenceCounted(false);
         wifiLock.acquire();
     }
@@ -95,7 +95,7 @@ public class CameraService extends Service implements CommandServer.Listener {
     private void createChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         // IMPORTANCE_LOW: the notification stays quiet
-        NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "Camera server", NotificationManager.IMPORTANCE_LOW);
+        NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "Command server", NotificationManager.IMPORTANCE_LOW);
         ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(channel);
     }
 
@@ -103,7 +103,7 @@ public class CameraService extends Service implements CommandServer.Listener {
     private Notification buildNotification(String text) {
         boolean hasChannels = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O;
         Notification.Builder builder = hasChannels ? new Notification.Builder(this, CHANNEL_ID) : new Notification.Builder(this);
-        return builder.setContentTitle("Camera server running")
+        return builder.setContentTitle("Command server running")
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text)) // expandable, so a long address list is not cut off
                 .setSmallIcon(android.R.drawable.ic_menu_camera)

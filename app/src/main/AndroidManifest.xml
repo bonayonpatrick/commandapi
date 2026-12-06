@@ -29,7 +29,7 @@
         </activity>
 
         <service
-            android:name=".CameraService"
+            android:name=".CommandService"
             android:exported="false"
             android:foregroundServiceType="camera|microphone" />
 
