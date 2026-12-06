@@ -62,9 +62,11 @@ final class BatteryInfoHelper {
             json.put("voltageMv", voltage);
 
             // Battery current. null when the device does not report it
-            Integer current = currentMicroAmps(context);
-            json.put("currentRaw", current == null ? JSONObject.NULL : current);           // microamperes, as the device reports it
-            json.put("currentMa", current == null ? JSONObject.NULL : current / 1000.0);   // milliamperes
+            // Battery current. null when the device does not report it
+            Integer current = readCurrent(context);
+            boolean charging = status == BatteryManager.BATTERY_STATUS_CHARGING;
+            json.put("currentRaw", current == null ? JSONObject.NULL : current);                          // exactly what the device reports
+            json.put("currentMa", current == null ? JSONObject.NULL : toMilliAmps(current, charging));    // milliamperes
 
             json.put("technology", technology == null ? JSONObject.NULL : technology);
             json.put("present", battery.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true));
@@ -75,10 +77,11 @@ final class BatteryInfoHelper {
     }
 
     /**
-     * Battery current in microamperes, or null if this device does not report it. Android documents positive as
-     * charging and negative as discharging, but some manufacturers flip the sign, and a few report milliamperes.
+     * Battery current exactly as the device reports it, or null if it does not. The unit is microamperes on most phones
+     * and milliamperes on some (see toMilliAmps). Android documents positive as charging and negative as discharging,
+     * but some manufacturers flip the sign.
      */
-    private static Integer currentMicroAmps(Context context) {
+    private static Integer readCurrent(Context context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             BatteryManager manager = (BatteryManager) context.getSystemService(Context.BATTERY_SERVICE);
             if (manager == null) return null;
@@ -86,6 +89,17 @@ final class BatteryInfoHelper {
             return value == Integer.MIN_VALUE ? null : value; // MIN_VALUE = not supported
         }
         return readFirstNumber(CURRENT_FILES);
+    }
+
+    /**
+     * Converts the raw reading to milliamperes. Most phones report microamperes, but some (many Samsung models) report
+     * milliamperes, and dividing those by 1000 would give 0.3 instead of 300. A phone never carries more than about 3 A
+     * while discharging or 10 A while charging, so a bigger number must be microamperes and a smaller one is taken
+     * as milliamperes. A phone that is full and idle is treated like a discharging one: its numbers are small.
+     */
+    private static double toMilliAmps(int raw, boolean charging) {
+        int limit = charging ? 50000 : 3000;
+        return Math.abs(raw) >= limit ? raw / 1000.0 : raw;
     }
 
     /**
