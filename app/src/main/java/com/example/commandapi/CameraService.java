@@ -62,11 +62,11 @@ public class CameraService extends Service implements CommandServer.Listener {
     @Override
     public IBinder onBind(Intent intent) { return null; } // not a bound service
 
-    /** Shows the address the server is reachable on. Called from the server thread. */
+    /** Shows the addresses the server can be reached on. Called from the server thread. */
     @Override
-    public synchronized void onBound(String address) {
+    public synchronized void onListening(String addresses) {
         if (destroyed) return; // would leave a stuck notification behind
-        String text = "Listening on " + (address.isEmpty() ? "all addresses" : address) + ":" + Config.PORT;
+        String text = addresses + " | port " + Config.PORT;
         ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(NOTIFICATION_ID, buildNotification(text));
     }
 
@@ -105,6 +105,7 @@ public class CameraService extends Service implements CommandServer.Listener {
         Notification.Builder builder = hasChannels ? new Notification.Builder(this, CHANNEL_ID) : new Notification.Builder(this);
         return builder.setContentTitle("Camera server running")
                 .setContentText(text)
+                .setStyle(new Notification.BigTextStyle().bigText(text)) // expandable, so a long address list is not cut off
                 .setSmallIcon(android.R.drawable.ic_menu_camera)
                 .setOngoing(true)
                 .build();

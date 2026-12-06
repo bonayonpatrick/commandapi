@@ -16,13 +16,13 @@ import java.util.Enumeration;
 
 /**
  * TCP server on its own thread. Clients are served one at a time, which also keeps two requests from
- * fighting over the camera. If the Wi-Fi address changes the server re-binds to the new one.
+ * fighting over the camera. It listens on every interface (0.0.0.0) and reports which addresses reach the phone.
  */
 final class CommandServer {
 
     interface Listener {
-        /** Called each time the server starts listening. The address is "" when bound to every interface. */
-        void onBound(String address);
+        /** Called when the server starts listening and whenever the addresses it can be reached on change. */
+        void onListening(String addresses);
     }
 
     private static final String TAG = "CommandServer";
@@ -32,6 +32,7 @@ final class CommandServer {
     private volatile boolean running;
     private volatile ServerSocket serverSocket;
     private Thread thread;
+    private String lastAddresses = ""; // only used by the server thread
 
     CommandServer(CommandHandler handler, Listener listener) {
         this.handler = handler;
@@ -55,16 +56,17 @@ final class CommandServer {
     private void serveForever() {
         try {
             while (running) {
-                String address = wifiAddress();
                 try (ServerSocket server = new ServerSocket()) {
                     serverSocket = server;
                     server.setReuseAddress(true); // must be set before bind()
-                    server.bind(bindAddress(address), Config.BACKLOG);
+                    server.bind(new InetSocketAddress(Config.PORT), Config.BACKLOG); // 0.0.0.0: every interface
                     server.setSoTimeout(Config.ADDRESS_CHECK_MS);
-                    Log.i(TAG, "Listening on " + server.getLocalSocketAddress());
-                    if (running) listener.onBound(address);
+                    Log.i(TAG, "Listening on 0.0.0.0, port " + Config.PORT);
 
-                    while (running && address.equals(wifiAddress())) acceptOne(server);
+                    while (running) {
+                        announce();
+                        acceptOne(server);
+                    }
                 } catch (IOException e) {
                     if (!running) break; // closed on purpose by stop()
                     Log.e(TAG, "Server error, retrying", e);
@@ -76,34 +78,43 @@ final class CommandServer {
         }
     }
 
-    private static InetSocketAddress bindAddress(String address) {
-        return address.isEmpty() ? new InetSocketAddress(Config.PORT) : new InetSocketAddress(address, Config.PORT);
-    }
-
     private void acceptOne(ServerSocket server) throws IOException {
         try {
             handler.handle(server.accept());
         } catch (SocketTimeoutException e) {
-            // no client yet: loop around and re-check the Wi-Fi address
+            // no client yet: loop around so announce() can pick up address changes
         }
     }
 
-    /** The Wi-Fi IPv4 address, or "" if there is none. */
-    private static String wifiAddress() {
-//        try {
-//            // Returns null (not an empty list) when the device has no interfaces
-//            Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
-//            if (interfaces == null) return "";
-//            for (NetworkInterface ni : Collections.list(interfaces)) {
-//                if (!ni.isUp() || ni.isLoopback() || !ni.getName().startsWith("wlan")) continue;
-//                for (InetAddress address : Collections.list(ni.getInetAddresses())) {
-//                    if (address instanceof Inet4Address) return address.getHostAddress();
-//                }
-//            }
-//        } catch (SocketException e) {
-//            Log.w(TAG, "Could not read the network interfaces", e);
-//        }
-        return "0.0.0.0";  // address is changing when i use vpn
+    /** Tells the listener where the phone can be reached, but only when that changed (VPN connected, Wi-Fi lost, ...). */
+    private void announce() {
+        String addresses = reachableAddresses();
+        if (addresses.equals(lastAddresses)) return;
+        lastAddresses = addresses;
+        Log.i(TAG, "Reachable on " + addresses + ", port " + Config.PORT);
+        listener.onListening(addresses);
+    }
+
+    /** Every IPv4 address the phone can be reached on right now, e.g. "tun0=10.8.0.2, wlan0=192.168.1.50". */
+    static String reachableAddresses() {
+        StringBuilder result = new StringBuilder();
+        try {
+            // Returns null (not an empty list) when the device has no interfaces
+            Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+            if (interfaces != null) {
+                for (NetworkInterface ni : Collections.list(interfaces)) {
+                    if (!ni.isUp() || ni.isLoopback()) continue;
+                    for (InetAddress address : Collections.list(ni.getInetAddresses())) {
+                        if (!(address instanceof Inet4Address)) continue;
+                        if (result.length() > 0) result.append(", ");
+                        result.append(ni.getName()).append('=').append(address.getHostAddress());
+                    }
+                }
+            }
+        } catch (SocketException e) {
+            Log.w(TAG, "Could not read the network interfaces", e);
+        }
+        return result.length() > 0 ? result.toString() : "no network";
     }
 
     private static void closeQuietly(Closeable closeable) {
