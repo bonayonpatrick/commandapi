@@ -50,7 +50,7 @@ final class VideoCapture {
             recorder.setAudioSource(MediaRecorder.AudioSource.CAMCORDER);
             recorder.setVideoSource(MediaRecorder.VideoSource.CAMERA);
             recorder.setProfile(profile);
-            recorder.setOrientationHint(MediaUtils.captureRotation(cameraId, orientation.get()));
+            recorder.setOrientationHint(MediaUtils.captureRotation(cameraId, orientation.read()));
             recorder.setOutputFile(file.getAbsolutePath());
             recorder.prepare();
             recorder.start();

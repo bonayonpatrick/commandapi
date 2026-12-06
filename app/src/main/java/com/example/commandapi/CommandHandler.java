@@ -3,6 +3,7 @@ package com.example.commandapi;
 import android.content.Context;
 import android.hardware.Camera;
 import android.util.Log;
+import android.os.PowerManager;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -31,6 +32,7 @@ final class CommandHandler {
     private static final String TAG = "CommandHandler";
 
     private final Context context;
+    private final PowerManager.WakeLock requestLock;
     private final Flashlight flashlight = new Flashlight();
     private final AudioPlayer audioPlayer = new AudioPlayer();
     private final PhotoCapture photoCapture;
@@ -39,12 +41,19 @@ final class CommandHandler {
 
     CommandHandler(Context context, DeviceOrientation orientation) {
         this.context = context;
+
+        PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+        this.requestLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CommandService:request");
+        this.requestLock.setReferenceCounted(false);
+
         this.photoCapture = new PhotoCapture(orientation);
         this.videoCapture = new VideoCapture(context, orientation);
         this.audioRecorder = new AudioRecorder(context);
     }
 
     void handle(Socket socket) {
+        requestLock.acquire(Config.REQUEST_WAKE_LOCK_MS); // the CPU must stay awake until this request is finished, even without the service-wide lock
+
         try (Socket s = socket) {
             s.setSoTimeout(Config.SOCKET_TIMEOUT_MS); // a silent client must not block the server forever
             InputStream in = new BufferedInputStream(s.getInputStream(), Config.BUFFER_SIZE);
@@ -63,6 +72,8 @@ final class CommandHandler {
             Thread.currentThread().interrupt(); // the service is stopping
         } catch (Exception e) {
             Log.e(TAG, "Request failed", e); // affects only this client
+        } finally {
+            requestLock.release();
         }
     }
 

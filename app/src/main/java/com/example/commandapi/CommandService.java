@@ -14,14 +14,13 @@ import android.os.IBinder;
 import android.os.PowerManager;
 import android.util.Log;
 
-/** Foreground service that keeps the command server alive: notification, wake and Wi-Fi locks, orientation sensor. */
+/** Foreground service that keeps the command server alive: notification plus the wake and Wi-Fi locks. */
 public class CommandService extends Service implements CommandServer.Listener {
 
     private static final String TAG = "CommandService";
     private static final String CHANNEL_ID = "command_server";
     private static final int NOTIFICATION_ID = 1;
 
-    private DeviceOrientation orientation;
     private CommandServer server;
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
@@ -35,10 +34,7 @@ public class CommandService extends Service implements CommandServer.Listener {
             startForegroundCompat(buildNotification("Starting server..."));
             acquireLocks();
 
-            orientation = new DeviceOrientation(this);
-            orientation.enable();
-
-            server = new CommandServer(new CommandHandler(this, orientation), this);
+            server = new CommandServer(new CommandHandler(this, new DeviceOrientation(this)), this);
             server.start();
             return START_STICKY; // Android restarts the service if it gets killed
         } catch (Exception e) {
@@ -53,7 +49,6 @@ public class CommandService extends Service implements CommandServer.Listener {
     public synchronized void onDestroy() {
         destroyed = true;
         if (server != null) server.stop();
-        if (orientation != null) orientation.disable();
         releaseLocks();
         stopForeground(true);
         super.onDestroy();
@@ -70,18 +65,19 @@ public class CommandService extends Service implements CommandServer.Listener {
         ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(NOTIFICATION_ID, buildNotification(text));
     }
 
-    // Keeps the CPU and Wi-Fi awake while the screen is off
-    @SuppressWarnings("deprecation")
+    // Keeps Wi-Fi connected while the screen is off. The CPU lock is optional: it is the biggest battery drain (see Config.KEEP_CPU_AWAKE)
+    @SuppressWarnings("deprecation") // Wi-Fi lock modes are deprecated on new Android, where they hardly matter in the background
     private void acquireLocks() {
-        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
-        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CommandService:wake");
-        wakeLock.setReferenceCounted(false);
-        wakeLock.acquire();
+        if (Config.KEEP_CPU_AWAKE) {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CommandService:wake");
+            wakeLock.setReferenceCounted(false);
+            wakeLock.acquire();
+        }
 
+        // FULL keeps the connection but leaves Wi-Fi power saving on; HIGH_PERF turned it off and kept the radio fully awake
         WifiManager wm = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
-        boolean lowLatency = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q;
-        int mode = lowLatency ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
-        wifiLock = wm.createWifiLock(mode, "CommandService:wifi");
+        wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL, "CommandService:wifi");
         wifiLock.setReferenceCounted(false);
         wifiLock.acquire();
     }

@@ -48,7 +48,7 @@ final class PhotoCapture {
         }
     }
 
-    private Camera.Parameters buildParameters(Camera camera, int cameraId, boolean useFlash, int exposure) {
+    private Camera.Parameters buildParameters(Camera camera, int cameraId, boolean useFlash, int exposure) throws InterruptedException {
         Camera.Parameters params = camera.getParameters();
         if (useFlash) MediaUtils.enableFlash(params, true);
 
@@ -62,7 +62,7 @@ final class PhotoCapture {
 
         Camera.Size size = closestPictureSize(params.getSupportedPictureSizes());
         params.setPictureSize(size.width, size.height);
-        params.setRotation(MediaUtils.captureRotation(cameraId, orientation.get()));
+        params.setRotation(MediaUtils.captureRotation(cameraId, orientation.read()));
         return params;
     }
 

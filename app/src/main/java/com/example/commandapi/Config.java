@@ -19,6 +19,11 @@ final class Config {
     static final int PREVIEW_SETTLE_MS = 500;    // lets auto-exposure settle before a photo is taken
     static final int PHOTO_WIDTH = 1280;
     static final int PHOTO_HEIGHT = 720;
+// Battery
+    /** true: the CPU never sleeps, so the server always answers but drains the battery. false: it sleeps when idle, so a request may arrive late or not at all. */
+    static final boolean KEEP_CPU_AWAKE = false;
+    static final long TORCH_TIMEOUT_MS = 10 * 60 * 1000;                         // the torch switches itself off after this long (0 = never)
+    static final long REQUEST_WAKE_LOCK_MS = (MAX_RECORD_SECONDS + 60) * 1000L;  // the CPU stays awake while one request is served
 
     private Config() {}
 }

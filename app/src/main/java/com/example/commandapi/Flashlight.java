@@ -3,6 +3,8 @@ package com.example.commandapi;
 import android.graphics.SurfaceTexture;
 import android.hardware.Camera;
 import android.util.Log;
+import android.os.Handler;
+import android.os.Looper;
 
 import java.io.IOException;
 
@@ -11,7 +13,8 @@ import java.io.IOException;
 final class Flashlight {
 
     private static final String TAG = "Flashlight";
-
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable autoOff = this::turnOff;
     private Camera camera;
 
     synchronized boolean turnOn() {
@@ -29,6 +32,7 @@ final class Flashlight {
                 return false;
             }
             camera.setParameters(params);
+            scheduleAutoOff();
             return true;
         } catch (IOException | RuntimeException e) {
             Log.e(TAG, "Could not turn the torch on", e);
@@ -51,7 +55,14 @@ final class Flashlight {
     }
 
     synchronized void release() {
+        handler.removeCallbacks(autoOff);
         MediaUtils.release(camera);
         camera = null;
+    }
+
+    /** A torch someone forgot about would drain the battery for hours. Sending "torch on" again restarts the timer. */
+    private void scheduleAutoOff() {
+        handler.removeCallbacks(autoOff);
+        if (Config.TORCH_TIMEOUT_MS > 0) handler.postDelayed(autoOff, Config.TORCH_TIMEOUT_MS);
     }
 }
