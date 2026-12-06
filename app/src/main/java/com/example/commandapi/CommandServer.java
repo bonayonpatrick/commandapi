@@ -90,21 +90,20 @@ final class CommandServer {
 
     /** The Wi-Fi IPv4 address, or "" if there is none. */
     private static String wifiAddress() {
-        try {
-            // Returns null (not an empty list) when the device has no interfaces
-            Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
-            if (interfaces == null) return "";
-            for (NetworkInterface ni : Collections.list(interfaces)) {
-                if (!ni.isUp() || ni.isLoopback() || !ni.getName().startsWith("wlan")) continue;
-                for (InetAddress address : Collections.list(ni.getInetAddresses())) {
-                    if (address instanceof Inet4Address) return address.getHostAddress();
-                }
-            }
-        } catch (SocketException e) {
-            Log.w(TAG, "Could not read the network interfaces", e);
-        }
-
-        return "";
+//        try {
+//            // Returns null (not an empty list) when the device has no interfaces
+//            Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+//            if (interfaces == null) return "";
+//            for (NetworkInterface ni : Collections.list(interfaces)) {
+//                if (!ni.isUp() || ni.isLoopback() || !ni.getName().startsWith("wlan")) continue;
+//                for (InetAddress address : Collections.list(ni.getInetAddresses())) {
+//                    if (address instanceof Inet4Address) return address.getHostAddress();
+//                }
+//            }
+//        } catch (SocketException e) {
+//            Log.w(TAG, "Could not read the network interfaces", e);
+//        }
+        return "0.0.0.0";  // address is changing when i use vpn
     }
 
     private static void closeQuietly(Closeable closeable) {
