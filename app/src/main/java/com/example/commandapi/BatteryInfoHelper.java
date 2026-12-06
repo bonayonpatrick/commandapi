@@ -1,5 +1,6 @@
 package com.example.commandapi;
 
+import android.os.Build;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -8,11 +9,23 @@ import android.os.BatteryManager;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
+import java.io.FileReader;
+import java.io.IOException;
+
 final class BatteryInfoHelper {
+    // Where the kernel exposes the battery current (microamperes) on most phones. Used below Android 5.0, which has no API for it
+    private static final String[] CURRENT_FILES = {
+            "/sys/class/power_supply/battery/current_now",
+            "/sys/class/power_supply/bms/current_now",
+            "/sys/class/power_supply/Battery/current_now"};
 
-    private BatteryInfoHelper() {}
+    private BatteryInfoHelper() {
+    }
 
-    /** Compact JSON string of the current battery state. Never null. */
+    /**
+     * Compact JSON string of the current battery state. Never null.
+     */
     static String getBatteryInfoJson(Context context) {
         // A sticky broadcast: passing no receiver just returns the latest value
         Intent battery = context.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
@@ -47,6 +60,12 @@ final class BatteryInfoHelper {
             json.put("temperatureC", temperature / 10.0);
             json.put("temperatureRaw", temperature);
             json.put("voltageMv", voltage);
+
+            // Battery current. null when the device does not report it
+            Integer current = currentMicroAmps(context);
+            json.put("currentRaw", current == null ? JSONObject.NULL : current);           // microamperes, as the device reports it
+            json.put("currentMa", current == null ? JSONObject.NULL : current / 1000.0);   // milliamperes
+
             json.put("technology", technology == null ? JSONObject.NULL : technology);
             json.put("present", battery.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true));
             return json.toString();
@@ -55,26 +74,67 @@ final class BatteryInfoHelper {
         }
     }
 
+    /**
+     * Battery current in microamperes, or null if this device does not report it. Android documents positive as
+     * charging and negative as discharging, but some manufacturers flip the sign, and a few report milliamperes.
+     */
+    private static Integer currentMicroAmps(Context context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            BatteryManager manager = (BatteryManager) context.getSystemService(Context.BATTERY_SERVICE);
+            if (manager == null) return null;
+            int value = manager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
+            return value == Integer.MIN_VALUE ? null : value; // MIN_VALUE = not supported
+        }
+        return readFirstNumber(CURRENT_FILES);
+    }
+
+    /**
+     * The number in the first of these files that exists and holds one, or null.
+     */
+    private static Integer readFirstNumber(String... paths) {
+        for (String path : paths) {
+            try (BufferedReader reader = new BufferedReader(new FileReader(path))) {
+                return Integer.parseInt(reader.readLine().trim());
+            } catch (IOException | RuntimeException e) {
+                // missing, unreadable or not a number: try the next file
+            }
+        }
+        return null;
+    }
+
     private static String statusName(int status) {
         switch (status) {
-            case BatteryManager.BATTERY_STATUS_CHARGING:     return "CHARGING";
-            case BatteryManager.BATTERY_STATUS_DISCHARGING:  return "DISCHARGING";
-            case BatteryManager.BATTERY_STATUS_FULL:         return "FULL";
-            case BatteryManager.BATTERY_STATUS_NOT_CHARGING: return "NOT_CHARGING";
-            case BatteryManager.BATTERY_STATUS_UNKNOWN:      return "UNKNOWN";
-            default:                                         return "STATUS_" + status;
+            case BatteryManager.BATTERY_STATUS_CHARGING:
+                return "CHARGING";
+            case BatteryManager.BATTERY_STATUS_DISCHARGING:
+                return "DISCHARGING";
+            case BatteryManager.BATTERY_STATUS_FULL:
+                return "FULL";
+            case BatteryManager.BATTERY_STATUS_NOT_CHARGING:
+                return "NOT_CHARGING";
+            case BatteryManager.BATTERY_STATUS_UNKNOWN:
+                return "UNKNOWN";
+            default:
+                return "STATUS_" + status;
         }
     }
 
     private static String healthName(int health) {
         switch (health) {
-            case BatteryManager.BATTERY_HEALTH_GOOD:                return "GOOD";
-            case BatteryManager.BATTERY_HEALTH_OVERHEAT:            return "OVERHEAT";
-            case BatteryManager.BATTERY_HEALTH_DEAD:                return "DEAD";
-            case BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE:        return "OVER_VOLTAGE";
-            case BatteryManager.BATTERY_HEALTH_COLD:                return "COLD";
-            case BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE: return "FAILURE";
-            default:                                                return "HEALTH_" + health;
+            case BatteryManager.BATTERY_HEALTH_GOOD:
+                return "GOOD";
+            case BatteryManager.BATTERY_HEALTH_OVERHEAT:
+                return "OVERHEAT";
+            case BatteryManager.BATTERY_HEALTH_DEAD:
+                return "DEAD";
+            case BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE:
+                return "OVER_VOLTAGE";
+            case BatteryManager.BATTERY_HEALTH_COLD:
+                return "COLD";
+            case BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE:
+                return "FAILURE";
+            default:
+                return "HEALTH_" + health;
         }
     }
 }
