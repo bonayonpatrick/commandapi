@@ -1,0 +1,126 @@
+package com.example.commandapi;
+
+import android.Manifest;
+import android.annotation.TargetApi;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.Service;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.net.wifi.WifiManager;
+import android.os.Build;
+import android.os.IBinder;
+import android.os.PowerManager;
+import android.util.Log;
+
+/** Foreground service that keeps the command server alive: notification, wake and Wi-Fi locks, orientation sensor. */
+public class CameraService extends Service implements CommandServer.Listener {
+
+    private static final String TAG = "CameraService";
+    private static final String CHANNEL_ID = "camera_server";
+    private static final int NOTIFICATION_ID = 1;
+
+    private DeviceOrientation orientation;
+    private CommandServer server;
+    private PowerManager.WakeLock wakeLock;
+    private WifiManager.WifiLock wifiLock;
+    private boolean destroyed;
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (server != null) return START_STICKY; // already running: starting the service again changes nothing
+        try {
+            createChannel();
+            startForegroundCompat(buildNotification("Starting server..."));
+            acquireLocks();
+
+            orientation = new DeviceOrientation(this);
+            orientation.enable();
+
+            server = new CommandServer(new CommandHandler(this, orientation), this);
+            server.start();
+            return START_STICKY; // Android restarts the service if it gets killed
+        } catch (Exception e) {
+            Log.e(TAG, "Could not start the camera server", e); // e.g. a permission was refused
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public synchronized void onDestroy() {
+        destroyed = true;
+        if (server != null) server.stop();
+        if (orientation != null) orientation.disable();
+        releaseLocks();
+        stopForeground(true);
+        super.onDestroy();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) { return null; } // not a bound service
+
+    /** Shows the address the server is reachable on. Called from the server thread. */
+    @Override
+    public synchronized void onBound(String address) {
+        if (destroyed) return; // would leave a stuck notification behind
+        String text = "Listening on " + (address.isEmpty() ? "all addresses" : address) + ":" + Config.PORT;
+        ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(NOTIFICATION_ID, buildNotification(text));
+    }
+
+    // Keeps the CPU and Wi-Fi awake while the screen is off
+    @SuppressWarnings("deprecation")
+    private void acquireLocks() {
+        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CameraService:wake");
+        wakeLock.setReferenceCounted(false);
+        wakeLock.acquire();
+
+        WifiManager wm = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+        boolean lowLatency = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q;
+        int mode = lowLatency ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+        wifiLock = wm.createWifiLock(mode, "CameraService:wifi");
+        wifiLock.setReferenceCounted(false);
+        wifiLock.acquire();
+    }
+
+    private void releaseLocks() {
+        if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
+    }
+
+    // Notification channel is required on Android 8.0 and newer
+    private void createChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        // IMPORTANCE_LOW: the notification stays quiet
+        NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "Camera server", NotificationManager.IMPORTANCE_LOW);
+        ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(channel);
+    }
+
+    @SuppressWarnings("deprecation") // Builder(Context) is still needed below Android 8
+    private Notification buildNotification(String text) {
+        boolean hasChannels = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O;
+        Notification.Builder builder = hasChannels ? new Notification.Builder(this, CHANNEL_ID) : new Notification.Builder(this);
+        return builder.setContentTitle("Camera server running")
+                .setContentText(text)
+                .setSmallIcon(android.R.drawable.ic_menu_camera)
+                .setOngoing(true)
+                .build();
+    }
+
+    private void startForegroundCompat(Notification notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) startForeground(NOTIFICATION_ID, notification, foregroundType());
+        else startForeground(NOTIFICATION_ID, notification);
+    }
+
+    /** Declares only the types whose permission is granted: Android 14 refuses a type without its permission. */
+    @TargetApi(Build.VERSION_CODES.R)
+    private int foregroundType() {
+        int type = 0;
+        if (Permissions.has(this, Manifest.permission.CAMERA)) type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA;
+        if (Permissions.has(this, Manifest.permission.RECORD_AUDIO)) type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+        return type;
+    }
+}

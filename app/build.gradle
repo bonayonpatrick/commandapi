@@ -1,0 +1,16 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.example.commandapi'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.example.commandapi"
+        minSdk 19
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+    }
+}
