@@ -66,7 +66,8 @@ final class CommandHandler {
                 Log.w(TAG, "Rejected a command with a missing or wrong token");
                 return;
             }
-            dispatch(cmd.getString("command"), cmd, in, out);
+            JSONObject response = dispatch(cmd.getString("command"), cmd, in);
+            writeText(out, response.toString());
             out.flush();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt(); // the service is stopping
@@ -83,9 +84,9 @@ final class CommandHandler {
         audioPlayer.stop();
     }
 
-    private void dispatch(String command, JSONObject cmd, InputStream in, OutputStream out)
-            throws IOException, JSONException, InterruptedException {
+    private JSONObject dispatch(String command, JSONObject cmd, InputStream in) throws JSONException, InterruptedException {
         Log.d(TAG, "Command: " + command);
+
         JSONObject response = new JSONObject();
         response.put("success", false);
 
@@ -127,11 +128,13 @@ final class CommandHandler {
                 default:
                     Log.w(TAG, "Unknown command: " + command);
             }
+        } catch (InterruptedException e) {
+            throw e;
         } catch (Exception e) {
             response.put("message", e.getMessage());
         }
 
-        writeText(out, response.toString());
+        return response;
     }
 
     // ---- commands ----
