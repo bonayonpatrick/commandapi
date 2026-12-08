@@ -84,7 +84,7 @@ final class CommandHandler {
         audioPlayer.stop();
     }
 
-    private JSONObject dispatch(String command, JSONObject cmd, InputStream in) throws JSONException, InterruptedException {
+    public JSONObject dispatch(String command, JSONObject cmd, InputStream in) throws JSONException, InterruptedException {
         Log.d(TAG, "Command: " + command);
 
         JSONObject response = new JSONObject();
