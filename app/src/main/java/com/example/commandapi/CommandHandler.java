@@ -13,6 +13,7 @@ import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -66,7 +67,32 @@ final class CommandHandler {
                 Log.w(TAG, "Rejected a command with a missing or wrong token");
                 return;
             }
+
+            String command = cmd.getString("command");
+
+            if (command.equals("request_file")) {
+                File file = cacheFile(cmd.getString("filename"));
+
+                try (InputStream requestFileInput = new FileInputStream(file)) {
+                    out.write(1); // Success
+                    out.flush();
+
+                    long sent = copy(requestFileInput, out, Long.MAX_VALUE);
+                    out.flush();
+
+                    Log.d(TAG, "File sent: " + sent + " bytes");
+                } catch (FileNotFoundException e) {
+                    out.write(0);
+                    out.flush();
+
+                    Log.e(TAG, "File not found", e);
+                }
+
+                return;
+            }
+
             JSONObject response = dispatch(cmd, in);
+
             writeText(out, response.toString());
             out.flush();
         } catch (InterruptedException e) {
