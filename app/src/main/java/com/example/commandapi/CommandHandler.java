@@ -131,8 +131,6 @@ final class CommandHandler {
             response.put("message", e.getMessage());
         }
 
-        Log.d(TAG, "Command completed: " + command);
-
         writeText(out, response.toString());
     }
 
