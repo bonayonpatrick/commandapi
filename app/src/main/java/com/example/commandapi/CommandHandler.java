@@ -66,7 +66,7 @@ final class CommandHandler {
                 Log.w(TAG, "Rejected a command with a missing or wrong token");
                 return;
             }
-            JSONObject response = dispatch(cmd.getString("command"), cmd, in);
+            JSONObject response = dispatch(cmd, in);
             writeText(out, response.toString());
             out.flush();
         } catch (InterruptedException e) {
@@ -84,11 +84,14 @@ final class CommandHandler {
         audioPlayer.stop();
     }
 
-    public JSONObject dispatch(String command, JSONObject cmd, InputStream in) throws JSONException, InterruptedException {
+    public JSONObject dispatch(JSONObject cmd, InputStream in) throws JSONException, InterruptedException {
+        String command = cmd.getString("command");
+
         Log.d(TAG, "Command: " + command);
 
         JSONObject response = new JSONObject();
         response.put("success", false);
+        response.put("command", command);
 
         try {
             switch (command) {
@@ -111,7 +114,7 @@ final class CommandHandler {
                     response.put("success", torch(cmd.getBoolean("state")));
                     break;
                 case "audio_play":
-                    response.put("success", audioPlay(in));
+                    response.put("success", audioPlay(cmd, in));
                     break;
                 case "battery_info":
                     response.put("success", true);
@@ -176,9 +179,9 @@ final class CommandHandler {
     }
 
     /** Everything after the command line is the audio file; the client signals the end by closing its side. */
-    private boolean audioPlay(InputStream in) throws IOException {
+    private boolean audioPlay(JSONObject cmd, InputStream in) throws IOException, JSONException {
         audioPlayer.stop(); // the previous clip may still be reading the file we are about to overwrite
-        File file = cacheFile("playback.audio");
+        File file = cacheFile(cmd.getString("filename"));
         long size;
         try (OutputStream fileOut = new FileOutputStream(file)) {
             size = copy(in, fileOut, Config.MAX_UPLOAD_BYTES);
