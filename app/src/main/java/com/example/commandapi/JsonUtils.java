@@ -8,13 +8,9 @@ final class JsonUtils {
     private JsonUtils() {}
 
     /** {"success":false,"error":"..."}; never throws. */
-    static String error(String message) {
-        try {
-            return new JSONObject().put("success", false).put("error", message != null ? message : "Unknown error").toString();
-        } catch (JSONException e) {
-            return "{\"success\":false,\"error\":\"Unknown error\"}";
-        }
+    static JSONObject error(String message) throws JSONException {
+        return new JSONObject().put("success", false).put("error", message != null ? message : "Unknown error");
     }
 
-    static String error(Exception e) { return error(e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()); }
+    static JSONObject error(Exception e) throws JSONException { return error(e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()); }
 }

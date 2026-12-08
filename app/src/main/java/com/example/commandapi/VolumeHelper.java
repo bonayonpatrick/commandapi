@@ -4,6 +4,7 @@ import android.content.Context;
 import android.media.AudioManager;
 import android.os.Build;
 
+import org.json.JSONException;
 import org.json.JSONObject;
 
 /** Reads and sets the media (music) volume. Every method returns a JSON string and never throws. */
@@ -14,7 +15,7 @@ final class VolumeHelper {
 
     private VolumeHelper() {}
 
-    static String getVolumeJson(Context context) {
+    static JSONObject getVolume(Context context) throws JSONException {
         AudioManager am = audioManager(context);
         if (am == null) return JsonUtils.error("AudioManager unavailable");
         try {
@@ -28,15 +29,14 @@ final class VolumeHelper {
             json.put("min", minVolume(am));
             json.put("percent", percent(current, max));
             json.put("volumeFixed", isVolumeFixed(am));
-            json.put("success", true);
-            return json.toString();
+            return json;
         } catch (Exception e) {
             return JsonUtils.error(e);
         }
     }
 
     /** Sets the volume to a level, clamped to what the device supports. */
-    static String setVolumeJson(Context context, int level) {
+    static JSONObject setVolume(Context context, int level) throws JSONException {
         AudioManager am = audioManager(context);
         if (am == null) return JsonUtils.error("AudioManager unavailable");
         if (isVolumeFixed(am)) return JsonUtils.error("Device volume is fixed");
@@ -55,7 +55,7 @@ final class VolumeHelper {
             json.put("percent", percent(actual, max));
             json.put("success", actual == applied);
             if (actual != applied) json.put("error", "Android did not apply requested volume");
-            return json.toString();
+            return json;
         } catch (SecurityException e) {
             return JsonUtils.error("Permission denied: " + e.getMessage());
         } catch (Exception e) {
@@ -64,11 +64,11 @@ final class VolumeHelper {
     }
 
     /** Sets the volume as a percentage (0-100). */
-    static String setVolumePercentJson(Context context, int percent) {
+    static JSONObject setVolumePercent(Context context, int percent) throws JSONException {
         AudioManager am = audioManager(context);
         if (am == null) return JsonUtils.error("AudioManager unavailable");
         int clamped = Math.max(0, Math.min(percent, 100));
-        return setVolumeJson(context, Math.round(am.getStreamMaxVolume(STREAM) * clamped / 100f));
+        return setVolume(context, Math.round(am.getStreamMaxVolume(STREAM) * clamped / 100f));
     }
 
     private static AudioManager audioManager(Context context) {

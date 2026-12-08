@@ -17,7 +17,7 @@ final class Flashlight {
     private final Runnable autoOff = this::turnOff;
     private Camera camera;
 
-    synchronized boolean turnOn() {
+    synchronized boolean turnOn() throws IOException {
         try {
             if (camera == null) {
                 int cameraId = MediaUtils.findCamera(Camera.CameraInfo.CAMERA_FACING_BACK);
@@ -37,21 +37,24 @@ final class Flashlight {
         } catch (IOException | RuntimeException e) {
             Log.e(TAG, "Could not turn the torch on", e);
             release();
-            return false;
+            throw e;
         }
     }
 
-    synchronized void turnOff() {
+    synchronized boolean turnOff() throws RuntimeException {
         if (camera != null) {
             try {
                 Camera.Parameters params = camera.getParameters();
                 params.setFlashMode(Camera.Parameters.FLASH_MODE_OFF);
                 camera.setParameters(params);
+                return true;
             } catch (RuntimeException e) {
                 Log.w(TAG, "Could not switch the torch off cleanly", e);
+                throw e;
             }
         }
         release();
+        return false;
     }
 
     synchronized void release() {

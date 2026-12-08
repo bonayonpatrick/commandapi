@@ -21,7 +21,7 @@ final class PhotoCapture {
     PhotoCapture(DeviceOrientation orientation) { this.orientation = orientation; }
 
     /** Takes one photo with the camera facing the given way. Returns the JPEG bytes, or null on failure. */
-    byte[] take(int facing, boolean useFlash, int exposure) throws InterruptedException {
+    byte[] take(int facing, boolean useFlash, int exposure) throws InterruptedException, IOException {
         int cameraId = MediaUtils.findCamera(facing);
         if (cameraId < 0) {
             Log.w(TAG, "No camera facing " + facing);
@@ -42,7 +42,8 @@ final class PhotoCapture {
             return result.poll(Config.CAPTURE_TIMEOUT_SEC, TimeUnit.SECONDS);
         } catch (IOException | RuntimeException e) {
             Log.e(TAG, "Photo failed", e);
-            return null;
+            MediaUtils.release(camera);
+            throw e;
         } finally {
             MediaUtils.release(camera);
         }

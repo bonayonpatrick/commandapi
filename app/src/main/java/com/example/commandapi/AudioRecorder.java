@@ -16,7 +16,7 @@ final class AudioRecorder {
     AudioRecorder(Context context) { this.context = context; }
 
     /** Records the microphone into the file (AAC in .m4a), blocking until done. Returns true if the file is complete. */
-    boolean record(File file, int seconds) throws InterruptedException {
+    boolean record(File file, int seconds) throws InterruptedException, IOException {
         MediaRecorder recorder = MediaUtils.newMediaRecorder(context);
         boolean success = false;
         try {
@@ -33,6 +33,9 @@ final class AudioRecorder {
             success = true;
         } catch (IOException | RuntimeException e) {
             Log.e(TAG, "Recording failed", e); // e.g. microphone permission missing or microphone busy
+            recorder.release();
+            file.delete();
+            throw e;
         } finally {
             recorder.release();
             if (!success) file.delete();

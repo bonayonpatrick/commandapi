@@ -24,7 +24,7 @@ final class VideoCapture {
     }
 
     /** Records video into the file, blocking until it is finished. Returns true if the file is complete. */
-    boolean record(File file, int facing, int seconds, boolean useFlash) throws InterruptedException {
+    boolean record(File file, int facing, int seconds, boolean useFlash) throws InterruptedException, IOException {
         int cameraId = MediaUtils.findCamera(facing);
         CamcorderProfile profile = cameraId < 0 ? null : pickProfile(cameraId);
         if (profile == null) {
@@ -59,6 +59,9 @@ final class VideoCapture {
             success = true;
         } catch (IOException | RuntimeException e) {
             Log.e(TAG, "Recording failed", e);
+            release(recorder, camera);
+            file.delete();
+            throw e;
         } finally {
             release(recorder, camera);
             if (!success) file.delete();

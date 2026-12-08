@@ -86,50 +86,96 @@ final class CommandHandler {
     private void dispatch(String command, JSONObject cmd, InputStream in, OutputStream out)
             throws IOException, JSONException, InterruptedException {
         Log.d(TAG, "Command: " + command);
-        switch (command) {
-            case "camera": camera(cmd, out); break;
-            case "torch": torch(cmd.getBoolean("state")); break;
-            case "video_record": videoRecord(cmd, out); break;
-            case "audio_record": audioRecord(cmd, out); break;
-            case "audio_play": audioPlay(in); break;
-            case "battery_info": writeText(out, BatteryInfoHelper.getBatteryInfoJson(context)); break;
-            case "volume_get": writeText(out, VolumeHelper.getVolumeJson(context)); break;
-            case "volume_set": volumeSet(cmd, out); break;
-            default: Log.w(TAG, "Unknown command: " + command);
+        JSONObject response = new JSONObject();
+        response.put("success", false);
+
+        try {
+            switch (command) {
+                case "camera":
+                    String cameraFilename = camera(cmd);
+                    response.put("success", cameraFilename != null);
+                    if (cameraFilename != null) response.put("filename", cameraFilename);
+                    break;
+                case "video_record":
+                    String videoFilename = videoRecord(cmd);
+                    response.put("success", videoFilename != null);
+                    if (videoFilename != null) response.put("filename", videoFilename);
+                    break;
+                case "audio_record":
+                    String audioFilename = audioRecord(cmd);
+                    response.put("success", audioFilename != null);
+                    if (audioFilename != null) response.put("filename", audioFilename);
+                    break;
+                case "torch":
+                    response.put("success", torch(cmd.getBoolean("state")));
+                    break;
+                case "audio_play":
+                    response.put("success", audioPlay(in));
+                    break;
+                case "battery_info":
+                    response.put("success", true);
+                    response.put("message", BatteryInfoHelper.getBatteryInfo(context));
+                    break;
+                case "volume_get":
+                    response.put("success", true);
+                    response.put("message", VolumeHelper.getVolume(context));
+                    break;
+                case "volume_set":
+                    response.put("success", true);
+                    response.put("message", volumeSet(cmd));
+                    break;
+                default:
+                    Log.w(TAG, "Unknown command: " + command);
+            }
+        } catch (Exception e) {
+            response.put("message", e.getMessage());
         }
+
+        Log.d(TAG, "Command completed: " + command);
+
+        writeText(out, response.toString());
     }
 
     // ---- commands ----
 
-    private void camera(JSONObject cmd, OutputStream out) throws IOException, InterruptedException {
+    private String camera(JSONObject cmd) throws IOException, InterruptedException {
         int facing = facingOf(cmd.optString("face", "back"));
-        if (facing < 0) return;
+        if (facing < 0) return null;
         flashlight.release(); // the torch holds the camera
-        byte[] jpeg = photoCapture.take(facing, cmd.optBoolean("flash"), cmd.optInt("exposure"));
-        if (jpeg != null) out.write(jpeg);
+        File file = cacheFile("camera.jpg");
+        try (FileOutputStream fileOut = new FileOutputStream(file)) {
+            byte[] jpeg = photoCapture.take(facing, cmd.optBoolean("flash"), cmd.optInt("exposure"));
+            if (jpeg != null) {
+                fileOut.write(jpeg);
+                return file.getName();
+            }
+        }
+        return null;
     }
 
-    private void torch(boolean on) {
-        if (on) flashlight.turnOn();
-        else flashlight.turnOff();
+    private boolean torch(boolean on) throws IOException, RuntimeException {
+        if (on) return flashlight.turnOn();
+        else return flashlight.turnOff();
     }
 
-    private void videoRecord(JSONObject cmd, OutputStream out) throws IOException, JSONException, InterruptedException {
+    private String videoRecord(JSONObject cmd) throws JSONException, InterruptedException, IOException {
         int facing = facingOf(cmd.optString("face", "back"));
-        if (facing < 0) return;
+        if (facing < 0) return null;
         int seconds = seconds(cmd);
         flashlight.release();
         File file = cacheFile("video.mp4");
-        if (videoCapture.record(file, facing, seconds, cmd.optBoolean("flash"))) sendAndDelete(file, out);
+        if (videoCapture.record(file, facing, seconds, cmd.optBoolean("flash"))) return file.getName();
+        return null;
     }
 
-    private void audioRecord(JSONObject cmd, OutputStream out) throws IOException, JSONException, InterruptedException {
+    private String audioRecord(JSONObject cmd) throws JSONException, InterruptedException, IOException {
         File file = cacheFile("recording.m4a");
-        if (audioRecorder.record(file, seconds(cmd))) sendAndDelete(file, out);
+        if (audioRecorder.record(file, seconds(cmd))) return file.getName();
+        return null;
     }
 
     /** Everything after the command line is the audio file; the client signals the end by closing its side. */
-    private void audioPlay(InputStream in) throws IOException {
+    private boolean audioPlay(InputStream in) throws IOException {
         audioPlayer.stop(); // the previous clip may still be reading the file we are about to overwrite
         File file = cacheFile("playback.audio");
         long size;
@@ -139,14 +185,14 @@ final class CommandHandler {
             file.delete();
             throw e;
         }
-        if (size > 0) audioPlayer.play(file);
+        if (size > 0) return audioPlayer.play(file);
+        return false;
     }
 
-    private void volumeSet(JSONObject cmd, OutputStream out) throws IOException, JSONException {
-        String result = cmd.has("percent")
-                ? VolumeHelper.setVolumePercentJson(context, cmd.getInt("percent"))
-                : VolumeHelper.setVolumeJson(context, cmd.getInt("level"));
-        writeText(out, result);
+    private JSONObject volumeSet(JSONObject cmd) throws JSONException {
+        return cmd.has("percent")
+                ? VolumeHelper.setVolumePercent(context, cmd.getInt("percent"))
+                : VolumeHelper.setVolume(context, cmd.getInt("level"));
     }
 
     // ---- helpers ----

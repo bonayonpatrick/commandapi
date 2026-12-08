@@ -13,7 +13,7 @@ final class AudioPlayer {
 
     private MediaPlayer player;
 
-    synchronized void play(File file) {
+    synchronized boolean play(File file) {
         stop();
         MediaPlayer newPlayer = new MediaPlayer();
         player = newPlayer;
@@ -27,9 +27,11 @@ final class AudioPlayer {
                 return true;
             });
             newPlayer.prepareAsync();
+            return true;
         } catch (IOException | RuntimeException e) {
             Log.e(TAG, "Could not play " + file, e);
             release(newPlayer);
+            return false;
         }
     }
 

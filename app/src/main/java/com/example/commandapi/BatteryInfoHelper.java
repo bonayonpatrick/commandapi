@@ -26,7 +26,7 @@ final class BatteryInfoHelper {
     /**
      * Compact JSON string of the current battery state. Never null.
      */
-    static String getBatteryInfoJson(Context context) {
+    static JSONObject getBatteryInfo(Context context) throws JSONException {
         // A sticky broadcast: passing no receiver just returns the latest value
         Intent battery = context.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         if (battery == null) return JsonUtils.error("battery status intent is null");
@@ -70,7 +70,7 @@ final class BatteryInfoHelper {
 
             json.put("technology", technology == null ? JSONObject.NULL : technology);
             json.put("present", battery.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true));
-            return json.toString();
+            return json;
         } catch (JSONException e) {
             return JsonUtils.error(e);
         }
