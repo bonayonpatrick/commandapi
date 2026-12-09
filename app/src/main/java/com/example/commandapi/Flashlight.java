@@ -47,9 +47,11 @@ final class Flashlight {
                 Camera.Parameters params = camera.getParameters();
                 params.setFlashMode(Camera.Parameters.FLASH_MODE_OFF);
                 camera.setParameters(params);
+                release();
                 return true;
             } catch (RuntimeException e) {
                 Log.w(TAG, "Could not switch the torch off cleanly", e);
+                release();
                 throw e;
             }
         }
