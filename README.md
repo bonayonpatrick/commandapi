@@ -9,17 +9,17 @@ Android 4.4+, no dependencies.
 
 1. Open the project in Android Studio and run it on the phone.
 2. Open **CommandAPI** and allow Camera and Microphone (plus Notifications on Android 13+). The blank screen is normal.
-3. The notification **Camera server running** means the server is on.
+3. The notification **Command server running** means the server is on.
 
 There is no stop button (use *Settings > Apps > CommandAPI > Force stop*) and no autostart (open the app again after a reboot).
-If the server dies while the screen is off, turn off battery optimization for the app.
 
 ## Connect
 
-Use the same Wi-Fi or VPN as the phone, port **8080**. The phone address is in the notification
-(or *Settings > About phone > Status*).
+The server listens on every network interface of the phone, port **8080**. The notification lists the phone's addresses,
+for example `tun0=10.8.0.2, wlan0=192.168.1.50 | port 8080`. Use the one on the same network as your computer
+(`wlan0` is Wi-Fi, `tun0` is a VPN).
 
-Send **one JSON line ending with a newline**. The phone replies and closes the connection. Quick test:
+Send **one JSON line ending with a newline**. The phone replies with one JSON object and closes the connection. Quick test:
 
 ```bash
 echo '{"command":"battery_info"}' | nc PHONE_IP 8080
@@ -27,23 +27,76 @@ echo '{"command":"battery_info"}' | nc PHONE_IP 8080
 
 ## Commands
 
-| command | example | reply |
+| command | example | in the reply |
 |---|---|---|
-| `camera` | `{"command":"camera","face":"back","flash":false,"exposure":0}` | JPEG |
-| `torch` | `{"command":"torch","state":true}` | none |
-| `video_record` | `{"command":"video_record","duration":10,"face":"back","flash":false}` | MP4 |
-| `audio_record` | `{"command":"audio_record","duration":10}` | M4A |
-| `audio_play` | `{"command":"audio_play"}` then the raw audio bytes | none |
-| `battery_info` | `{"command":"battery_info"}` | JSON |
-| `volume_get` | `{"command":"volume_get"}` | JSON |
-| `volume_set` | `{"command":"volume_set","percent":50}` or `{"command":"volume_set","level":10}` | JSON |
+| `camera` | `{"command":"camera","face":"back","flash":false,"exposure":0}` | `filename` |
+| `torch` | `{"command":"torch","state":true}` | |
+| `video_record` | `{"command":"video_record","duration":10,"face":"back","flash":false}` | `filename` |
+| `audio_record` | `{"command":"audio_record","duration":10}` | `filename` |
+| `audio_play` | `{"command":"audio_play","filename":"hello.mp3"}` then the raw audio bytes | |
+| `request_file` | `{"command":"request_file","filename":"camera.jpg"}` | the file itself, not JSON (see Files) |
+| `battery_info` | `{"command":"battery_info"}` | `message` |
+| `volume_get` | `{"command":"volume_get"}` | `message` |
+| `volume_set` | `{"command":"volume_set","percent":50}` or `{"command":"volume_set","level":10}` | `message` |
 
 - `face` is `"back"` (default) or `"front"`. `flash` and `exposure` are optional.
-- `duration` is in seconds (max 300). The reply arrives after the recording ends, so use a client timeout longer than that.
-- `audio_play`: send the audio right after the JSON line, then close your sending side to end the upload (max 32 MB).
-- A `camera` or `video_record` command switches the torch off, because they share the camera.
-- Requests are handled one at a time.
-- An empty reply means it failed. `battery_info`, `volume_get` and `volume_set` return `{"success":false,"error":"..."}` instead.
+- `duration` is in seconds (1 - 300). The reply arrives after the recording ends, so use a client timeout longer than that.
+- `torch`: `success` is `false` if the phone has no torch, or if you switch it off when it was not on.
+  A `camera` or `video_record` command switches the torch off, because they share the camera.
+- `audio_play`: `filename` is required. Send the audio right after the JSON line, then close your sending side to end the upload (max 32 MB).
+  The audio is saved under that name in the phone's cache folder and played.
+- `request_file` downloads a file the phone saved (see Files).
+- `volume_set` takes `percent` (0 - 100) or `level` (the phone's own steps).
+- Requests are handled one at a time. A client that stays silent for 15 seconds is dropped.
+
+## Reply
+
+Every command except `request_file` gets one JSON object back. It has no trailing newline, so read until the phone closes the connection.
+
+```json
+{"success":true,"command":"camera","filename":"camera.jpg"}
+```
+
+- `success`: `true` if the command worked.
+- `command`: the command you sent.
+- `filename`: for `camera`, `video_record` and `audio_record`, the file that was saved on the phone. Download it with `request_file` (see Files).
+- `message`: the details for `battery_info`, `volume_get` and `volume_set`, or the error text when a command fails.
+
+More examples:
+
+```json
+{"success":true,"command":"torch"}
+{"success":false,"command":"camera"}
+{"success":false,"command":"audio_play","message":"No value for filename"}
+{"success":false,"command":"does_not_exist"}
+{"success":true,"command":"volume_set","message":{"stream":"music","requested":10,"applied":10,"actual":10,"max":15,"percent":66.66666666666667,"success":true}}
+{"success":true,"command":"battery_info","message":{"level":87,"levelRaw":87,"scale":100,"status":"CHARGING","statusCode":2,"charging":true,"plugged":{"usb":false,"ac":true,"wireless":false},"health":"GOOD","healthCode":2,"temperatureC":29.5,"temperatureRaw":295,"voltageMv":4120,"currentRaw":512000,"currentMa":512,"technology":"Li-ion","present":true}}
+```
+
+For `volume_set` and `volume_get`, `success` inside `message` is `false` (with an `error` text) when Android did not apply the volume.
+In `battery_info`, `currentMa` is the battery current in milliamps and `currentRaw` is the phone's own number. Both are `null` if the
+phone does not report it, and some brands flip the sign.
+
+The phone sends **no reply at all** (it just closes the connection) if the request is not valid JSON, has no `command`,
+is longer than 4096 bytes, has a wrong `token`, or is a `request_file` without a `filename`.
+
+## Files
+
+`camera`, `video_record` and `audio_record` do not send the file back. They save it in the app's private cache folder on the phone
+as `camera.jpg`, `video.mp4` and `recording.m4a`, and each new one replaces the previous one. Android can also clear that folder
+when storage runs low.
+
+Use `request_file` to download one. Its reply is **not JSON**:
+
+- The phone first sends **one status byte**: `0x01` if the file was found, `0x00` if it was not found (or is a folder).
+- After `0x01` the **raw file bytes** follow, then the phone closes the connection. There is no length, so read until it closes.
+- The file stays on the phone. Other requests wait while a big file downloads.
+
+```bash
+echo '{"command":"request_file","filename":"camera.jpg"}' | nc PHONE_IP 8080 | tail -c +2 > photo.jpg
+```
+
+`tail -c +2` drops the status byte. The Python example below checks it instead.
 
 ## Python
 
@@ -53,6 +106,7 @@ import json, socket
 PHONE, PORT, TOKEN = "192.168.1.50", 8080, ""   # TOKEN must match AUTH_TOKEN (empty = none)
 
 def send(command, payload=b"", timeout=30, **fields):
+    """Send one command and return the phone's JSON reply as a dict (None if the phone sent no reply)."""
     if TOKEN:
         fields["token"] = TOKEN
     request = json.dumps({"command": command, **fields}).encode() + b"\n"
@@ -62,12 +116,31 @@ def send(command, payload=b"", timeout=30, **fields):
         chunks = []
         while chunk := s.recv(65536):
             chunks.append(chunk)
-        return b"".join(chunks)
+    reply = b"".join(chunks)
+    return json.loads(reply) if reply else None
 
-open("photo.jpg", "wb").write(send("camera", face="back"))
-open("clip.mp4", "wb").write(send("video_record", timeout=30, duration=10))
-send("audio_play", payload=open("hello.mp3", "rb").read())
-print(json.loads(send("battery_info")))
+def request_file(filename, save_as, timeout=60):
+    """Download a file the phone saved. Returns True if it was found."""
+    fields = {"command": "request_file", "filename": filename}
+    if TOKEN:
+        fields["token"] = TOKEN
+    with socket.create_connection((PHONE, PORT), timeout=timeout) as s:
+        s.sendall(json.dumps(fields).encode() + b"\n")
+        s.shutdown(socket.SHUT_WR)
+        if s.recv(1) != b"\x01":   # b"\x00" = not found, b"" = the phone refused the request
+            return False
+        with open(save_as, "wb") as f:
+            while chunk := s.recv(65536):
+                f.write(chunk)
+    return True
+
+print(send("camera", face="back"))                    # {'success': True, 'command': 'camera', 'filename': 'camera.jpg'}
+request_file("camera.jpg", "photo.jpg")               # copy the photo to your computer
+print(send("video_record", timeout=30, duration=10))  # the reply comes after the 10 seconds
+request_file("video.mp4", "clip.mp4")
+send("audio_play", payload=open("hello.mp3", "rb").read(), filename="hello.mp3")
+print(send("battery_info")["message"]["level"])
+send("volume_set", percent=50)
 ```
 
 ## Settings
@@ -76,11 +149,14 @@ In `app/src/main/java/com/example/commandapi/Config.java`:
 
 - `PORT`: `8080`.
 - `AUTH_TOKEN`: set a secret and send `"token":"..."` with every command. Empty means no protection.
+- `KEEP_CPU_AWAKE`: `false` lets the CPU sleep when idle to save battery, but with the screen off the phone may answer late or not at all.
+  Set it to `true` if the phone must always answer.
+- `TORCH_TIMEOUT_MS`: the torch switches itself off after this long (10 minutes). `0` means never.
 - `MAX_RECORD_SECONDS`: `300`.
 - `PREVIEW_SETTLE_MS`: `500`. Raise it if photos come out dark.
 
 ## Security
 
-Unless you set `AUTH_TOKEN`, anyone on the network can use the camera and microphone. The connection is plain TCP
-(the token is not encrypted either), so use a trusted network or a VPN. Keep the notification visible, and only
-record people who know about it.
+The server listens on every interface (Wi-Fi, VPN, mobile data, hotspot). Unless you set `AUTH_TOKEN`, anyone who can reach the phone
+can use its camera and microphone, and download the photos, videos and recordings it saved. The connection is plain TCP (the token is not encrypted either), so use a trusted network or a VPN.
+Keep the notification visible, and only record people who know about it.
