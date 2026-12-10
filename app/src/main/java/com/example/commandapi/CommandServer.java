@@ -28,6 +28,7 @@ final class CommandServer {
     private static final String TAG = "CommandServer";
 
     private final CommandHandler handler;
+    private final TcpSession session;
     private final Listener listener;
     private volatile boolean running;
     private volatile ServerSocket serverSocket;
@@ -36,6 +37,7 @@ final class CommandServer {
 
     CommandServer(CommandHandler handler, Listener listener) {
         this.handler = handler;
+        this.session = new TcpSession(handler);
         this.listener = listener;
     }
 
@@ -50,6 +52,7 @@ final class CommandServer {
         running = false;
         closeQuietly(serverSocket); // unblocks accept()
         if (thread != null) thread.interrupt(); // wakes a recording or a retry pause
+        session.shutdown();
     }
 
     // Keeps the server alive: if binding or accepting fails, wait and retry
@@ -67,7 +70,7 @@ final class CommandServer {
                         announce();
                         acceptOne(server);
                     }
-                } catch (IOException e) {
+                } catch (IOException | RuntimeException e) { // e.g. a SecurityException from bind() must not kill the server thread
                     if (!running) break; // closed on purpose by stop()
                     Log.e(TAG, "Server error, retrying", e);
                     if (!sleep(Config.RETRY_DELAY_MS)) break;
@@ -80,7 +83,7 @@ final class CommandServer {
 
     private void acceptOne(ServerSocket server) throws IOException {
         try {
-            handler.handle(server.accept());
+            session.handle(server.accept());
         } catch (SocketTimeoutException e) {
             // no client yet: loop around so announce() can pick up address changes
         }

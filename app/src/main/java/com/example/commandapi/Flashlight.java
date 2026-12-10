@@ -13,6 +13,7 @@ import java.io.IOException;
 final class Flashlight {
 
     private static final String TAG = "Flashlight";
+
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable autoOff = this::turnOff;
     private Camera camera;
@@ -41,22 +42,20 @@ final class Flashlight {
         }
     }
 
-    synchronized boolean turnOff() throws RuntimeException {
-        if (camera != null) {
+    /** Switches the torch off and frees the camera. Returns false if the torch was not on. Never throws: it also runs from a timer. */
+    synchronized boolean turnOff() {
+        boolean wasOn = camera != null;
+        if (wasOn) {
             try {
                 Camera.Parameters params = camera.getParameters();
                 params.setFlashMode(Camera.Parameters.FLASH_MODE_OFF);
                 camera.setParameters(params);
-                release();
-                return true;
             } catch (RuntimeException e) {
-                Log.w(TAG, "Could not switch the torch off cleanly", e);
-                release();
-                throw e;
+                Log.w(TAG, "Could not switch the torch off cleanly", e); // releasing the camera below turns it off anyway
             }
         }
         release();
-        return false;
+        return wasOn;
     }
 
     synchronized void release() {

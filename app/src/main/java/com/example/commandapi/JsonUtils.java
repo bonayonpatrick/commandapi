@@ -12,5 +12,7 @@ final class JsonUtils {
         return new JSONObject().put("success", false).put("error", message != null ? message : "Unknown error");
     }
 
-    static JSONObject error(Exception e) throws JSONException { return error(e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()); }
+    static JSONObject error(Exception e) throws JSONException {
+        return error(e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+    }
 }

@@ -38,8 +38,9 @@ final class PhotoCapture {
 
             BlockingQueue<byte[]> result = new ArrayBlockingQueue<>(1);
             // The callback runs on the main thread, so it only hands the bytes over
-            camera.takePicture(null, null, (data, cam) -> result.offer(data));
-            return result.poll(Config.CAPTURE_TIMEOUT_SEC, TimeUnit.SECONDS);
+            camera.takePicture(null, null, (data, cam) -> result.offer(data != null ? data : new byte[0])); // null would throw on the main thread
+            byte[] jpeg = result.poll(Config.CAPTURE_TIMEOUT_SEC, TimeUnit.SECONDS);
+            return jpeg != null && jpeg.length > 0 ? jpeg : null;
         } catch (IOException | RuntimeException e) {
             Log.e(TAG, "Photo failed", e);
             MediaUtils.release(camera);

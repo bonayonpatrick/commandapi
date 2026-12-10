@@ -11,6 +11,8 @@ final class Config {
     static final int RETRY_DELAY_MS = 1000;      // pause before retrying after a socket error
     static final int SOCKET_TIMEOUT_MS = 15000;  // longest a client may stay silent before it is dropped
     static final int MAX_COMMAND_BYTES = 4096;
+    static final int REQUEST_LINE_TIMEOUT_MS = 10000;  // the whole command line must arrive within this time
+    static final int UPLOAD_TIMEOUT_MS = 120000;       // an audio_play upload must finish within this time
     static final long MAX_UPLOAD_BYTES = 32L * 1024 * 1024;
     static final int BUFFER_SIZE = 64 * 1024;
 
@@ -19,8 +21,10 @@ final class Config {
     static final int PREVIEW_SETTLE_MS = 500;    // lets auto-exposure settle before a photo is taken
     static final int PHOTO_WIDTH = 1280;
     static final int PHOTO_HEIGHT = 720;
-// Battery
-    /** true: the CPU never sleeps, so the server always answers but drains the battery. false: it sleeps when idle, so a request may arrive late or not at all. */
+
+    // Battery
+    /** true: the CPU never sleeps, so the phone always answers but drains the battery.
+     *  false: it sleeps when idle, so a request may arrive late or not at all. */
     static final boolean KEEP_CPU_AWAKE = false;
     static final long TORCH_TIMEOUT_MS = 10 * 60 * 1000;                         // the torch switches itself off after this long (0 = never)
     static final long REQUEST_WAKE_LOCK_MS = (MAX_RECORD_SECONDS + 60) * 1000L;  // the CPU stays awake while one request is served

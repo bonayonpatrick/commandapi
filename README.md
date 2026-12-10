@@ -47,7 +47,7 @@ echo '{"command":"battery_info"}' | nc PHONE_IP 8080
   The audio is saved under that name in the phone's cache folder and played.
 - `request_file` downloads a file the phone saved (see Files).
 - `volume_set` takes `percent` (0 - 100) or `level` (the phone's own steps).
-- Requests are handled one at a time. A client that stays silent for 15 seconds is dropped.
+- Requests are handled one at a time. A client that stays silent for 15 seconds is dropped, and so is one that stops reading a download.
 
 ## Reply
 
@@ -78,7 +78,7 @@ In `battery_info`, `currentMa` is the battery current in milliamps and `currentR
 phone does not report it, and some brands flip the sign.
 
 The phone sends **no reply at all** (it just closes the connection) if the request is not valid JSON, has no `command`,
-is longer than 4096 bytes, has a wrong `token`, or is a `request_file` without a `filename`.
+is longer than 4096 bytes or takes more than 10 seconds to arrive, has a wrong `token`, or is a `request_file` without a `filename`.
 
 ## Files
 
@@ -88,7 +88,7 @@ when storage runs low.
 
 Use `request_file` to download one. Its reply is **not JSON**:
 
-- The phone first sends **one status byte**: `0x01` if the file was found, `0x00` if it was not found (or is a folder).
+- The phone first sends **one status byte**: `0x01` if the file was found, `0x00` if it was not found (or is a folder, or the name is not a plain file name such as `camera.jpg`).
 - After `0x01` the **raw file bytes** follow, then the phone closes the connection. There is no length, so read until it closes.
 - The file stays on the phone. Other requests wait while a big file downloads.
 

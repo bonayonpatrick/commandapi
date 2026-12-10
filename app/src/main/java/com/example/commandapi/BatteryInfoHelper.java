@@ -62,11 +62,11 @@ final class BatteryInfoHelper {
             json.put("voltageMv", voltage);
 
             // Battery current. null when the device does not report it
-            // Battery current. null when the device does not report it
             Integer current = readCurrent(context);
-            boolean charging = status == BatteryManager.BATTERY_STATUS_CHARGING;
+            double percent = scale > 0 ? level * 100.0 / scale : 0.0;
+            boolean activelyCharging = status == BatteryManager.BATTERY_STATUS_CHARGING && percent < 95; // not just topping off
             json.put("currentRaw", current == null ? JSONObject.NULL : current);                          // exactly what the device reports
-            json.put("currentMa", current == null ? JSONObject.NULL : toMilliAmps(current, charging));    // milliamperes
+            json.put("currentMa", current == null ? JSONObject.NULL : toMilliAmps(current, activelyCharging));    // milliamperes
 
             json.put("technology", technology == null ? JSONObject.NULL : technology);
             json.put("present", battery.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true));
@@ -93,12 +93,13 @@ final class BatteryInfoHelper {
 
     /**
      * Converts the raw reading to milliamperes. Most phones report microamperes, but some (many Samsung models) report
-     * milliamperes, and dividing those by 1000 would give 0.3 instead of 300. A phone never carries more than about 3 A
-     * while discharging or 10 A while charging, so a bigger number must be microamperes and a smaller one is taken
-     * as milliamperes. A phone that is full and idle is treated like a discharging one: its numbers are small.
+     * milliamperes, and dividing those by 1000 would give 0.3 instead of 300.
+     * 50,000 or more can only be microamperes (no phone carries 50 A). Below that it is ambiguous (12000 is 12 A or 12 mA),
+     * so the charge state decides: a phone that is charging and not nearly full is pushing amps, so the number is milliamperes.
+     * Any other phone (discharging, or topping off at 95% or more) draws well under 3 A, so from 3000 up it is microamperes.
      */
-    private static double toMilliAmps(int raw, boolean charging) {
-        int limit = charging ? 50000 : 3000;
+    private static double toMilliAmps(int raw, boolean activelyCharging) {
+        int limit = activelyCharging ? 50000 : 3000;
         return Math.abs(raw) >= limit ? raw / 1000.0 : raw;
     }
 
@@ -118,37 +119,24 @@ final class BatteryInfoHelper {
 
     private static String statusName(int status) {
         switch (status) {
-            case BatteryManager.BATTERY_STATUS_CHARGING:
-                return "CHARGING";
-            case BatteryManager.BATTERY_STATUS_DISCHARGING:
-                return "DISCHARGING";
-            case BatteryManager.BATTERY_STATUS_FULL:
-                return "FULL";
-            case BatteryManager.BATTERY_STATUS_NOT_CHARGING:
-                return "NOT_CHARGING";
-            case BatteryManager.BATTERY_STATUS_UNKNOWN:
-                return "UNKNOWN";
-            default:
-                return "STATUS_" + status;
+            case BatteryManager.BATTERY_STATUS_CHARGING: return "CHARGING";
+            case BatteryManager.BATTERY_STATUS_DISCHARGING: return "DISCHARGING";
+            case BatteryManager.BATTERY_STATUS_FULL: return "FULL";
+            case BatteryManager.BATTERY_STATUS_NOT_CHARGING: return "NOT_CHARGING";
+            case BatteryManager.BATTERY_STATUS_UNKNOWN: return "UNKNOWN";
+            default: return "STATUS_" + status;
         }
     }
 
     private static String healthName(int health) {
         switch (health) {
-            case BatteryManager.BATTERY_HEALTH_GOOD:
-                return "GOOD";
-            case BatteryManager.BATTERY_HEALTH_OVERHEAT:
-                return "OVERHEAT";
-            case BatteryManager.BATTERY_HEALTH_DEAD:
-                return "DEAD";
-            case BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE:
-                return "OVER_VOLTAGE";
-            case BatteryManager.BATTERY_HEALTH_COLD:
-                return "COLD";
-            case BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE:
-                return "FAILURE";
-            default:
-                return "HEALTH_" + health;
+            case BatteryManager.BATTERY_HEALTH_GOOD: return "GOOD";
+            case BatteryManager.BATTERY_HEALTH_OVERHEAT: return "OVERHEAT";
+            case BatteryManager.BATTERY_HEALTH_DEAD: return "DEAD";
+            case BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE: return "OVER_VOLTAGE";
+            case BatteryManager.BATTERY_HEALTH_COLD: return "COLD";
+            case BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE: return "FAILURE";
+            default: return "HEALTH_" + health;
         }
     }
 }

@@ -2,33 +2,30 @@ package com.example.commandapi;
 
 import android.content.Context;
 import android.hardware.Camera;
-import android.util.Log;
 import android.os.PowerManager;
+import android.util.Log;
 
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.io.BufferedInputStream;
-import java.io.BufferedOutputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.Socket;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 
 /**
- * Handles one request per connection: one JSON line, e.g. {"command":"torch","state":true},
- * optionally followed by raw data (audio_play). The reply (JPEG, video, audio or JSON text) is written
- * back and the socket is closed. Commands without a reply write nothing.
+ * Runs commands and builds their JSON answer: {"success":true,"command":"camera","filename":"camera.jpg"}.
+ * To add a command: add a case to execute() and write the method. Throw to fail: the exception text becomes "message".
  */
 @SuppressWarnings("deprecation")
 final class CommandHandler {
+
+    /** Keeps the CPU awake until closed. */
+    interface AwakeLock extends AutoCloseable {
+        @Override
+        void close();
+    }
 
     private static final String TAG = "CommandHandler";
 
@@ -42,66 +39,18 @@ final class CommandHandler {
 
     CommandHandler(Context context, DeviceOrientation orientation) {
         this.context = context;
-
         PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
         this.requestLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CommandService:request");
         this.requestLock.setReferenceCounted(false);
-
         this.photoCapture = new PhotoCapture(orientation);
         this.videoCapture = new VideoCapture(context, orientation);
         this.audioRecorder = new AudioRecorder(context);
     }
 
-    void handle(Socket socket) {
-        requestLock.acquire(Config.REQUEST_WAKE_LOCK_MS); // the CPU must stay awake until this request is finished, even without the service-wide lock
-
-        try (Socket s = socket) {
-            s.setSoTimeout(Config.SOCKET_TIMEOUT_MS); // a silent client must not block the server forever
-            InputStream in = new BufferedInputStream(s.getInputStream(), Config.BUFFER_SIZE);
-            OutputStream out = new BufferedOutputStream(s.getOutputStream(), Config.BUFFER_SIZE);
-
-            String line = readLine(in);
-            if (line == null) return;
-            JSONObject cmd = new JSONObject(line);
-            if (!isAuthorized(cmd)) {
-                Log.w(TAG, "Rejected a command with a missing or wrong token");
-                return;
-            }
-
-            String command = cmd.getString("command");
-
-            if (command.equals("request_file")) {
-                File file = cacheFile(cmd.getString("filename"));
-
-                try (InputStream requestFileInput = new FileInputStream(file)) {
-                    out.write(1); // Success
-                    out.flush();
-
-                    long sent = copy(requestFileInput, out, Long.MAX_VALUE);
-                    out.flush();
-
-                    Log.d(TAG, "File sent: " + sent + " bytes");
-                } catch (FileNotFoundException e) {
-                    out.write(0);
-                    out.flush();
-
-                    Log.e(TAG, "File not found", e);
-                }
-
-                return;
-            }
-
-            JSONObject response = dispatch(cmd, in);
-
-            writeText(out, response.toString());
-            out.flush();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt(); // the service is stopping
-        } catch (Exception e) {
-            Log.e(TAG, "Request failed", e); // affects only this client
-        } finally {
-            requestLock.release();
-        }
+    /** Hold this while a request is served, even when Config.KEEP_CPU_AWAKE is off. The timeout means a bug can never keep the CPU awake forever. */
+    AwakeLock keepAwake() {
+        requestLock.acquire(Config.REQUEST_WAKE_LOCK_MS);
+        return requestLock::release;
     }
 
     /** Frees the torch and the player. Called once, when the server stops. */
@@ -110,185 +59,126 @@ final class CommandHandler {
         audioPlayer.stop();
     }
 
-    public JSONObject dispatch(JSONObject cmd, InputStream in) throws JSONException, InterruptedException {
-        String command = cmd.getString("command");
+    /** A file in the cache folder, or null if the name is not a plain file name (no folders, no ".."). */
+    File cacheFile(String name) {
+        boolean plain = !name.isEmpty() && !name.equals(".") && !name.equals("..") && name.indexOf('/') < 0 && name.indexOf('\\') < 0;
+        return plain ? new File(context.getCacheDir(), name) : null;
+    }
 
-        Log.d(TAG, "Command: " + command);
-
+    /** Runs one command and always returns the answer. "in" is the connection: audio_play reads the audio from it. */
+    JSONObject execute(JSONObject cmd, InputStream in) throws InterruptedException {
+        String command = cmd.optString("command");
         JSONObject response = new JSONObject();
-        response.put("success", false);
-        response.put("command", command);
-
         try {
+            response.put("success", false).put("command", command);
+            Log.d(TAG, "Command: " + command);
             switch (command) {
-                case "camera":
-                    String cameraFilename = camera(cmd);
-                    response.put("success", cameraFilename != null);
-                    if (cameraFilename != null) response.put("filename", cameraFilename);
-                    break;
-                case "video_record":
-                    String videoFilename = videoRecord(cmd);
-                    response.put("success", videoFilename != null);
-                    if (videoFilename != null) response.put("filename", videoFilename);
-                    break;
-                case "audio_record":
-                    String audioFilename = audioRecord(cmd);
-                    response.put("success", audioFilename != null);
-                    if (audioFilename != null) response.put("filename", audioFilename);
-                    break;
-                case "torch":
-                    response.put("success", torch(cmd.getBoolean("state")));
-                    break;
-                case "audio_play":
-                    response.put("success", audioPlay(cmd, in));
-                    break;
-                case "battery_info":
-                    response.put("success", true);
-                    response.put("message", BatteryInfoHelper.getBatteryInfo(context));
-                    break;
-                case "volume_get":
-                    response.put("success", true);
-                    response.put("message", VolumeHelper.getVolume(context));
-                    break;
-                case "volume_set":
-                    response.put("success", true);
-                    response.put("message", volumeSet(cmd));
-                    break;
-                default:
-                    Log.w(TAG, "Unknown command: " + command);
+                case "camera":       saved(response, camera(cmd)); break;
+                case "video_record": saved(response, videoRecord(cmd)); break;
+                case "audio_record": saved(response, audioRecord(cmd)); break;
+                case "torch":        torch(cmd.getBoolean("state")); response.put("success", true); break;
+                case "audio_play":   audioPlay(cmd, in); response.put("success", true); break;
+                case "battery_info": response.put("message", BatteryInfoHelper.getBatteryInfo(context)).put("success", true); break;
+                case "volume_get":   response.put("message", VolumeHelper.getVolume(context)).put("success", true); break;
+                case "volume_set":   response.put("message", volumeSet(cmd)).put("success", true); break;
+                default:             Log.w(TAG, "Unknown command: " + command);
             }
         } catch (InterruptedException e) {
-            throw e;
+            throw e; // the service is stopping
         } catch (Exception e) {
-            response.put("message", e.getMessage());
+            Log.e(TAG, command + " failed", e);
+            fail(response, e.getMessage());
         }
-
         return response;
     }
 
-    // ---- commands ----
+    // ---- commands: return the saved file name or nothing, and throw to fail ----
 
     private String camera(JSONObject cmd) throws IOException, InterruptedException {
-        int facing = facingOf(cmd.optString("face", "back"));
-        if (facing < 0) return null;
+        int facing = facingOf(cmd);
         flashlight.release(); // the torch holds the camera
+        byte[] jpeg = photoCapture.take(facing, cmd.optBoolean("flash"), cmd.optInt("exposure"));
+        if (jpeg == null) throw new IllegalStateException("Photo failed: the camera is busy, blocked or has no permission");
         File file = cacheFile("camera.jpg");
-        try (FileOutputStream fileOut = new FileOutputStream(file)) {
-            byte[] jpeg = photoCapture.take(facing, cmd.optBoolean("flash"), cmd.optInt("exposure"));
-            if (jpeg != null) {
-                fileOut.write(jpeg);
-                return file.getName();
-            }
+        try (OutputStream out = new FileOutputStream(file)) {
+            out.write(jpeg);
+        } catch (IOException e) {
+            file.delete(); // don't leave half a photo behind
+            throw e;
         }
-        return null;
+        return file.getName();
     }
 
-    private boolean torch(boolean on) throws IOException, RuntimeException {
-        if (on) return flashlight.turnOn();
-        else return flashlight.turnOff();
-    }
-
-    private String videoRecord(JSONObject cmd) throws JSONException, InterruptedException, IOException {
-        int facing = facingOf(cmd.optString("face", "back"));
-        if (facing < 0) return null;
+    private String videoRecord(JSONObject cmd) throws IOException, JSONException, InterruptedException {
+        int facing = facingOf(cmd);
         int seconds = seconds(cmd);
         flashlight.release();
         File file = cacheFile("video.mp4");
-        if (videoCapture.record(file, facing, seconds, cmd.optBoolean("flash"))) return file.getName();
-        return null;
+        if (!videoCapture.record(file, facing, seconds, cmd.optBoolean("flash"))) {
+            throw new IllegalStateException("Recording failed: the camera or microphone is unavailable");
+        }
+        return file.getName();
     }
 
-    private String audioRecord(JSONObject cmd) throws JSONException, InterruptedException, IOException {
+    private String audioRecord(JSONObject cmd) throws IOException, JSONException, InterruptedException {
         File file = cacheFile("recording.m4a");
-        if (audioRecorder.record(file, seconds(cmd))) return file.getName();
-        return null;
+        if (!audioRecorder.record(file, seconds(cmd))) throw new IllegalStateException("Recording failed: the microphone is unavailable");
+        return file.getName();
+    }
+
+    private void torch(boolean on) throws IOException {
+        if (on) {
+            if (!flashlight.turnOn()) throw new IllegalStateException("This phone has no torch");
+            return;
+        }
+        if (!flashlight.turnOff()) throw new IllegalStateException("The torch was not on");
     }
 
     /** Everything after the command line is the audio file; the client signals the end by closing its side. */
-    private boolean audioPlay(JSONObject cmd, InputStream in) throws IOException, JSONException {
-        audioPlayer.stop(); // the previous clip may still be reading the file we are about to overwrite
+    private void audioPlay(JSONObject cmd, InputStream in) throws IOException, JSONException {
         File file = cacheFile(cmd.getString("filename"));
+        if (file == null) throw new IllegalArgumentException("Invalid filename: use a plain file name");
+        audioPlayer.stop(); // the previous clip may still be reading the file we are about to overwrite
         long size;
-        try (OutputStream fileOut = new FileOutputStream(file)) {
-            size = copy(in, fileOut, Config.MAX_UPLOAD_BYTES);
+        try (OutputStream out = new FileOutputStream(file)) {
+            size = IoUtils.copy(in, out, Config.MAX_UPLOAD_BYTES, Config.UPLOAD_TIMEOUT_MS);
         } catch (IOException e) {
             file.delete();
             throw e;
         }
-        if (size > 0) return audioPlayer.play(file);
-        return false;
+        if (size == 0) {
+            file.delete();
+            throw new IllegalStateException("No audio received");
+        }
+        if (!audioPlayer.play(file)) throw new IllegalStateException("Could not play the audio");
     }
 
     private JSONObject volumeSet(JSONObject cmd) throws JSONException {
-        return cmd.has("percent")
-                ? VolumeHelper.setVolumePercent(context, cmd.getInt("percent"))
-                : VolumeHelper.setVolume(context, cmd.getInt("level"));
+        if (cmd.has("percent")) return VolumeHelper.setVolumePercent(context, cmd.getInt("percent"));
+        return VolumeHelper.setVolume(context, cmd.getInt("level"));
     }
 
     // ---- helpers ----
 
-    private static int facingOf(String face) {
-        switch (face) {
-            case "back": return Camera.CameraInfo.CAMERA_FACING_BACK;
-            case "front": return Camera.CameraInfo.CAMERA_FACING_FRONT;
-            default:
-                Log.w(TAG, "Unknown camera face: " + face);
-                return -1;
-        }
+    private static void saved(JSONObject response, String filename) throws JSONException {
+        response.put("filename", filename).put("success", true);
+    }
+
+    private static void fail(JSONObject response, String message) {
+        try {
+            if (message != null) response.put("message", message);
+        } catch (JSONException ignored) { }
+    }
+
+    private static int facingOf(JSONObject cmd) {
+        String face = cmd.optString("face", "back");
+        if (face.equals("back")) return Camera.CameraInfo.CAMERA_FACING_BACK;
+        if (face.equals("front")) return Camera.CameraInfo.CAMERA_FACING_FRONT;
+        throw new IllegalArgumentException("Unknown face \"" + face + "\", use \"back\" or \"front\"");
     }
 
     /** The requested duration, kept between 1 second and the configured maximum. */
     private static int seconds(JSONObject cmd) throws JSONException {
         return Math.max(1, Math.min(cmd.getInt("duration"), Config.MAX_RECORD_SECONDS));
-    }
-
-    private File cacheFile(String name) { return new File(context.getCacheDir(), name); }
-
-    private static boolean isAuthorized(JSONObject cmd) {
-        if (Config.AUTH_TOKEN.isEmpty()) return true;
-        byte[] expected = Config.AUTH_TOKEN.getBytes(StandardCharsets.UTF_8);
-        byte[] given = cmd.optString("token").getBytes(StandardCharsets.UTF_8);
-        return MessageDigest.isEqual(expected, given);
-    }
-
-    private static void writeText(OutputStream out, String text) throws IOException {
-        out.write(text.getBytes(StandardCharsets.UTF_8));
-    }
-
-    /** Streams the file to the client, then deletes it so recordings don't pile up on the phone. */
-    private static void sendAndDelete(File file, OutputStream out) throws IOException {
-        try (InputStream in = new FileInputStream(file)) {
-            copy(in, out, Long.MAX_VALUE);
-        } finally {
-            file.delete();
-        }
-    }
-
-    /**
-     * Reads one line byte by byte. A BufferedReader would read ahead and swallow the start of any data
-     * that follows the command line (the audio in audio_play). Returns null if the client sent nothing.
-     */
-    private static String readLine(InputStream in) throws IOException {
-        ByteArrayOutputStream line = new ByteArrayOutputStream();
-        int b;
-        while ((b = in.read()) != -1 && b != '\n') {
-            if (line.size() >= Config.MAX_COMMAND_BYTES) throw new IOException("Command line too long");
-            line.write(b);
-        }
-        if (b == -1 && line.size() == 0) return null;
-        return new String(line.toByteArray(), StandardCharsets.UTF_8).trim();
-    }
-
-    /** Copies in to out and returns the byte count. Throws if more than limit bytes arrive. */
-    private static long copy(InputStream in, OutputStream out, long limit) throws IOException {
-        byte[] buffer = new byte[Config.BUFFER_SIZE];
-        long total = 0;
-        int n;
-        while ((n = in.read(buffer)) != -1) {
-            total += n;
-            if (total > limit) throw new IOException("More than " + limit + " bytes received");
-            out.write(buffer, 0, n);
-        }
-        return total;
     }
 }
