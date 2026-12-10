@@ -23,7 +23,8 @@ final class Config {
     static final int PHOTO_HEIGHT = 720;
 
     // Battery
-    /** true: the CPU never sleeps, so the phone always answers but drains the battery.
+    /** Default of the "Keep CPU awake" button on the main screen, used until it is first pressed.
+     *  true: the CPU never sleeps, so the phone always answers but drains the battery.
      *  false: it sleeps when idle, so a request may arrive late or not at all. */
     static final boolean KEEP_CPU_AWAKE = false;
     static final long TORCH_TIMEOUT_MS = 10 * 60 * 1000;                         // the torch switches itself off after this long (0 = never)

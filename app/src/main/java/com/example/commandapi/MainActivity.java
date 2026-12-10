@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
+import android.widget.ToggleButton;
 import android.widget.Toast;
 
 public class MainActivity extends Activity {
@@ -14,6 +15,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_main);
+        setupKeepAwakeButton();
         if (savedInstanceState != null) return; // recreated (e.g. rotated): the first instance already asked and gets the answer
 
         String[] missing = Permissions.missing(this);
@@ -27,6 +30,13 @@ public class MainActivity extends Activity {
         // The camera is the core feature. Without the microphone only audio and video recording fail.
         if (Permissions.has(this, Manifest.permission.CAMERA)) startServer();
         else Toast.makeText(this, "Camera permission is required", Toast.LENGTH_LONG).show();
+    }
+
+    // The running service picks up the change itself (it listens to Settings), so nothing needs restarting
+    private void setupKeepAwakeButton() {
+        ToggleButton button = findViewById(R.id.keep_cpu_awake);
+        button.setChecked(Settings.keepCpuAwake(this)); // before the listener, so showing the saved value does not save it again
+        button.setOnCheckedChangeListener((view, on) -> Settings.setKeepCpuAwake(this, on));
     }
 
     private void startServer() {

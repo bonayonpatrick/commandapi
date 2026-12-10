@@ -149,8 +149,9 @@ In `app/src/main/java/com/example/commandapi/Config.java`:
 
 - `PORT`: `8080`.
 - `AUTH_TOKEN`: set a secret and send `"token":"..."` with every command. Empty means no protection.
-- `KEEP_CPU_AWAKE`: `false` lets the CPU sleep when idle to save battery, but with the screen off the phone may answer late or not at all.
-  Set it to `true` if the phone must always answer.
+- `KEEP_CPU_AWAKE`: the default of the **Keep CPU awake** button on the app's main screen, used until the button is first pressed.
+  OFF lets the CPU sleep when idle to save battery, but with the screen off the phone may answer late or not at all. Turn it ON if the
+  phone must always answer. The button takes effect at once, without restarting the server, and is remembered across restarts.
 - `TORCH_TIMEOUT_MS`: the torch switches itself off after this long (10 minutes). `0` means never.
 - `MAX_RECORD_SECONDS`: `300`.
 - `PREVIEW_SETTLE_MS`: `500`. Raise it if photos come out dark.
