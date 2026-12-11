@@ -15,7 +15,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 
 /**
- * Runs commands and builds their JSON answer: {"success":true,"command":"camera","filename":"camera.jpg"}.
+ * Runs commands and builds their JSON answer: {"success":true,"command":"camera","filename":"camera.jpg","filesize":48213}.
  * To add a command: add a case to execute() and write the method. Throw to fail: the exception text becomes "message".
  */
 @SuppressWarnings("deprecation")
@@ -74,6 +74,7 @@ final class CommandHandler {
             Log.d(TAG, "Command: " + command);
             switch (command) {
                 case "camera":       saved(response, camera(cmd)); break;
+                case "camera_get_exposure": response.put("message", cameraGetExposure(cmd)).put("success", true); break;
                 case "video_record": saved(response, videoRecord(cmd)); break;
                 case "audio_record": saved(response, audioRecord(cmd)); break;
                 case "torch":        torch(cmd.getBoolean("state")); response.put("success", true); break;
@@ -94,7 +95,7 @@ final class CommandHandler {
 
     // ---- commands: return the saved file name or nothing, and throw to fail ----
 
-    private String camera(JSONObject cmd) throws IOException, InterruptedException {
+    private File camera(JSONObject cmd) throws IOException, InterruptedException {
         int facing = facingOf(cmd);
         flashlight.release(); // the torch holds the camera
         byte[] jpeg = photoCapture.take(facing, cmd.optBoolean("flash"), cmd.optInt("exposure"));
@@ -106,10 +107,17 @@ final class CommandHandler {
             file.delete(); // don't leave half a photo behind
             throw e;
         }
-        return file.getName();
+        return file;
     }
 
-    private String videoRecord(JSONObject cmd) throws IOException, JSONException, InterruptedException {
+    /** The minimum and maximum exposure values the camera accepts for "exposure" in the camera command. */
+    private JSONObject cameraGetExposure(JSONObject cmd) throws JSONException {
+        int facing = facingOf(cmd);
+        flashlight.release(); // the torch holds the camera
+        return photoCapture.exposureRange(facing);
+    }
+
+    private File videoRecord(JSONObject cmd) throws IOException, JSONException, InterruptedException {
         int facing = facingOf(cmd);
         int seconds = seconds(cmd);
         flashlight.release();
@@ -117,13 +125,13 @@ final class CommandHandler {
         if (!videoCapture.record(file, facing, seconds, cmd.optBoolean("flash"))) {
             throw new IllegalStateException("Recording failed: the camera or microphone is unavailable");
         }
-        return file.getName();
+        return file;
     }
 
-    private String audioRecord(JSONObject cmd) throws IOException, JSONException, InterruptedException {
+    private File audioRecord(JSONObject cmd) throws IOException, JSONException, InterruptedException {
         File file = cacheFile("recording.m4a");
         if (!audioRecorder.record(file, seconds(cmd))) throw new IllegalStateException("Recording failed: the microphone is unavailable");
-        return file.getName();
+        return file;
     }
 
     private void torch(boolean on) throws IOException {
@@ -160,8 +168,9 @@ final class CommandHandler {
 
     // ---- helpers ----
 
-    private static void saved(JSONObject response, String filename) throws JSONException {
-        response.put("filename", filename).put("success", true);
+    /** Adds the saved file's name and its size in bytes ("filesize"). */
+    private static void saved(JSONObject response, File file) throws JSONException {
+        response.put("filename", file.getName()).put("filesize", file.length()).put("success", true);
     }
 
     private static void fail(JSONObject response, String message) {

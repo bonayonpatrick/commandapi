@@ -30,5 +30,12 @@ final class Config {
     static final long TORCH_TIMEOUT_MS = 10 * 60 * 1000;                         // the torch switches itself off after this long (0 = never)
     static final long REQUEST_WAKE_LOCK_MS = (MAX_RECORD_SECONDS + 60) * 1000L;  // the CPU stays awake while one request is served
 
+    // Transport
+    /** Default of the "Socket.IO" button on the main screen, used until it is first pressed.
+     *  false (default): run the local TCP server on PORT, reachable directly on the network.
+     *  true: connect out to a Socket.IO relay instead (SOCKET_IO_ADDRESS) — for when the phone has no address others can reach, e.g. behind carrier-grade NAT. */
+    static final boolean USE_SOCKET_IO = false;
+    static final String SOCKET_IO_ADDRESS = "https://socketio-test-21039120938120.onrender.com";
+
     private Config() {}
 }

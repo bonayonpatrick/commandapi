@@ -4,6 +4,9 @@ import android.graphics.SurfaceTexture;
 import android.hardware.Camera;
 import android.util.Log;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
@@ -45,6 +48,24 @@ final class PhotoCapture {
             Log.e(TAG, "Photo failed", e);
             MediaUtils.release(camera);
             throw e;
+        } finally {
+            MediaUtils.release(camera);
+        }
+    }
+
+    /** The exposure compensation range of the camera facing the given way: {"min":-12,"max":12,"step":0.166...}. Throws if there is no such camera or it is busy. */
+    JSONObject exposureRange(int facing) throws JSONException {
+        int cameraId = MediaUtils.findCamera(facing);
+        if (cameraId < 0) throw new IllegalStateException("No camera facing that way");
+
+        Camera camera = null;
+        try {
+            camera = Camera.open(cameraId); // throws RuntimeException if the camera is busy or blocked
+            Camera.Parameters params = camera.getParameters();
+            return new JSONObject()
+                    .put("min", params.getMinExposureCompensation())
+                    .put("max", params.getMaxExposureCompensation())
+                    .put("step", params.getExposureCompensationStep());
         } finally {
             MediaUtils.release(camera);
         }

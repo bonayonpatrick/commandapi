@@ -1,4 +1,4 @@
-# CommandAPI
+# CommandAPI Android
 
 An Android app that runs a small TCP server on the phone (port 8080). Send it a one-line JSON command to
 take a photo, record video or audio, play audio, use the torch, or read the battery and volume.
@@ -30,6 +30,7 @@ echo '{"command":"battery_info"}' | nc PHONE_IP 8080
 | command | example | in the reply |
 |---|---|---|
 | `camera` | `{"command":"camera","face":"back","flash":false,"exposure":0}` | `filename` |
+| `camera_get_exposure` | `{"command":"camera_get_exposure","face":"back"}` | `message` |
 | `torch` | `{"command":"torch","state":true}` | |
 | `video_record` | `{"command":"video_record","duration":10,"face":"back","flash":false}` | `filename` |
 | `audio_record` | `{"command":"audio_record","duration":10}` | `filename` |
@@ -40,6 +41,8 @@ echo '{"command":"battery_info"}' | nc PHONE_IP 8080
 | `volume_set` | `{"command":"volume_set","percent":50}` or `{"command":"volume_set","level":10}` | `message` |
 
 - `face` is `"back"` (default) or `"front"`. `flash` and `exposure` are optional.
+- `camera_get_exposure` returns the range accepted by `exposure` in `camera`: `{"min":-12,"max":12,"step":0.1666}`. `step` is the EV size of one unit.
+  It switches the torch off, because it shares the camera.
 - `duration` is in seconds (1 - 300). The reply arrives after the recording ends, so use a client timeout longer than that.
 - `torch`: `success` is `false` if the phone has no torch, or if you switch it off when it was not on.
   A `camera` or `video_record` command switches the torch off, because they share the camera.
@@ -54,13 +57,14 @@ echo '{"command":"battery_info"}' | nc PHONE_IP 8080
 Every command except `request_file` gets one JSON object back. It has no trailing newline, so read until the phone closes the connection.
 
 ```json
-{"success":true,"command":"camera","filename":"camera.jpg"}
+{"success":true,"command":"camera","filename":"camera.jpg","filesize":48213}
 ```
 
 - `success`: `true` if the command worked.
 - `command`: the command you sent.
 - `filename`: for `camera`, `video_record` and `audio_record`, the file that was saved on the phone. Download it with `request_file` (see Files).
-- `message`: the details for `battery_info`, `volume_get` and `volume_set`, or the error text when a command fails.
+- `filesize`: for the same three commands, the size of the saved file in bytes.
+- `message`: the details for `battery_info`, `camera_get_exposure`, `volume_get` and `volume_set`, or the error text when a command fails.
 
 More examples:
 
@@ -147,8 +151,12 @@ send("volume_set", percent=50)
 
 In `app/src/main/java/com/example/commandapi/Config.java`:
 
-- `PORT`: `8080`.
-- `AUTH_TOKEN`: set a secret and send `"token":"..."` with every command. Empty means no protection.
+- `USE_SOCKET_IO`: the default of the **Socket.IO** button on the app's main screen, used until the button is first pressed. `false` (default) runs the local TCP server below. `true` instead connects out to a Socket.IO relay
+  (the server URL field on the main screen; `SOCKET_IO_ADDRESS` in `Config.java` is only the default until you save one) and answers commands addressed to this device's id — useful when the phone has no address
+  others can reach, e.g. behind carrier-grade NAT. Both transports run the same commands and share the same fixes;
+  only how a command reaches the phone differs. The button switches transport at once, without restarting the app, and is remembered across restarts. `AUTH_TOKEN` below is not checked on the Socket.IO path.
+- `PORT`: `8080` (TCP transport only).
+- `AUTH_TOKEN`: set a secret and send `"token":"..."` with every command. Empty means no protection. (TCP transport only.)
 - `KEEP_CPU_AWAKE`: the default of the **Keep CPU awake** button on the app's main screen, used until the button is first pressed.
   OFF lets the CPU sleep when idle to save battery, but with the screen off the phone may answer late or not at all. Turn it ON if the
   phone must always answer. The button takes effect at once, without restarting the server, and is remembered across restarts.

@@ -14,3 +14,9 @@ android {
         versionName "1.0"
     }
 }
+
+dependencies {
+    // Socket.IO transport (Config.USE_SOCKET_IO)
+    implementation 'io.socket:socket.io-client:2.1.1'
+    implementation 'com.squareup.okhttp3:okhttp:3.12.13'
+}

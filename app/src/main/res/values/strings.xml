@@ -3,4 +3,11 @@
     <string name="keep_cpu_awake_on">Keep CPU awake: ON</string>
     <string name="keep_cpu_awake_off">Keep CPU awake: OFF</string>
     <string name="keep_cpu_awake_hint">ON: the phone always answers, even with the screen off, but the battery drains faster. OFF: saves battery, but with the screen off a command may arrive late or not at all.</string>
+    <string name="use_socket_io_on">Socket.IO: ON</string>
+    <string name="use_socket_io_off">Socket.IO: OFF</string>
+    <string name="use_socket_io_hint">ON: connects out to the Socket.IO relay, for when the phone has no address others can reach. OFF: runs the local TCP server on the network. Switching takes effect at once.</string>
+    <string name="socket_io_url_hint">Socket.IO server URL (https://...)</string>
+    <string name="socket_io_url_save">Save server URL</string>
+    <string name="socket_io_url_saved">Server URL saved</string>
+    <string name="socket_io_url_invalid">Must start with http:// or https://</string>
 </resources>

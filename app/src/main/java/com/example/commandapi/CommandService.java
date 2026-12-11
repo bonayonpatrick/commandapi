@@ -15,34 +15,83 @@ import android.os.IBinder;
 import android.os.PowerManager;
 import android.util.Log;
 
-/** Foreground service that keeps the command server alive: notification plus the wake and Wi-Fi locks. */
-public class CommandService extends Service implements CommandServer.Listener, SharedPreferences.OnSharedPreferenceChangeListener {
+/** Foreground service that keeps the command transport alive: notification plus the wake and Wi-Fi locks.
+ *  Runs the local TCP server, or a Socket.IO client instead (the "Socket.IO" button, default Config.USE_SOCKET_IO) — see CommandServer / SocketIoSession. */
+public class CommandService extends Service implements CommandServer.Listener, SocketIoSession.Listener, SharedPreferences.OnSharedPreferenceChangeListener {
 
     private static final String TAG = "CommandService";
     private static final String CHANNEL_ID = "command_server";
     private static final int NOTIFICATION_ID = 1;
 
-    private CommandServer server;
+    private CommandServer tcpServer;
+    private SocketIoSession socketSession;
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
     private boolean destroyed;
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (server != null) return START_STICKY; // already running: starting the service again changes nothing
+        if (running()) return START_STICKY; // already running: starting the service again changes nothing
         try {
             createChannel();
-            startForegroundCompat(buildNotification("Starting server..."));
+            startForegroundCompat(buildNotification(Settings.useSocketIo(this) ? "Connecting..." : "Starting server..."));
             acquireLocks();
-            Settings.prefs(this).registerOnSharedPreferenceChangeListener(this); // the "Keep CPU awake" button applies without a restart
-
-            server = new CommandServer(new CommandHandler(this, new DeviceOrientation(this)), this);
-            server.start();
+            Settings.prefs(this).registerOnSharedPreferenceChangeListener(this); // the main-screen buttons apply without a restart
+            startTransport();
             return START_STICKY; // Android restarts the service if it gets killed
         } catch (Exception e) {
-            Log.e(TAG, "Could not start the command server", e); // e.g. a permission was refused
+            Log.e(TAG, "Could not start the command transport", e); // e.g. a permission was refused
             stopSelf();
             return START_NOT_STICKY;
+        }
+    }
+
+    private boolean running() { return tcpServer != null || socketSession != null; }
+
+    /** Starts the transport chosen by the "Socket.IO" button: the Socket.IO client, or else the local TCP server. */
+    private synchronized void startTransport() throws Exception {
+        if (destroyed) return;
+        if (Settings.useSocketIo(this)) {
+            updateNotification("Connecting...");
+            socketSession = new SocketIoSession(this, new CommandHandler(this, new DeviceOrientation(this)), this, Settings.deviceId(this));
+            socketSession.start();
+        } else {
+            updateNotification("Starting server...");
+            tcpServer = new CommandServer(new CommandHandler(this, new DeviceOrientation(this)), this);
+            tcpServer.start();
+        }
+    }
+
+    private synchronized void stopTransport() {
+        if (tcpServer != null) tcpServer.stop();
+        if (socketSession != null) socketSession.stop();
+        tcpServer = null;
+        socketSession = null;
+    }
+
+    /** Swaps the transport when the button changes. Does nothing if the right one is already running. */
+    private synchronized void applyTransport() {
+        if (destroyed || !running()) return;
+        boolean wantSocketIo = Settings.useSocketIo(this);
+        if (wantSocketIo == (socketSession != null)) return;
+        stopTransport();
+        try {
+            startTransport();
+        } catch (Exception e) {
+            Log.e(TAG, "Could not switch the command transport", e);
+            stopSelf();
+        }
+    }
+
+    /** Reconnects to the new address when it is changed while the Socket.IO client is running. */
+    private synchronized void restartSocketIo() {
+        if (destroyed || socketSession == null) return;
+        stopTransport();
+        try {
+            startTransport();
+        } catch (Exception e) {
+            Log.e(TAG, "Could not reconnect to the new Socket.IO address", e);
+            stopSelf();
         }
     }
 
@@ -51,7 +100,7 @@ public class CommandService extends Service implements CommandServer.Listener, S
     public synchronized void onDestroy() {
         destroyed = true;
         Settings.prefs(this).unregisterOnSharedPreferenceChangeListener(this); // before releaseLocks(), so nothing re-acquires the CPU lock
-        if (server != null) server.stop();
+        stopTransport();
         releaseLocks();
         stopForeground(true);
         super.onDestroy();
@@ -63,8 +112,17 @@ public class CommandService extends Service implements CommandServer.Listener, S
     /** Shows the addresses the server can be reached on. Called from the server thread. */
     @Override
     public synchronized void onListening(String addresses) {
+        updateNotification(addresses + " | port " + Config.PORT);
+    }
+
+    /** Shows the Socket.IO connection state. Called from the socket's own thread. */
+    @Override
+    public synchronized void onStatus(String text) {
+        updateNotification(text);
+    }
+
+    private void updateNotification(String text) {
         if (destroyed) return; // would leave a stuck notification behind
-        String text = addresses + " | port " + Config.PORT;
         ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(NOTIFICATION_ID, buildNotification(text));
     }
 
@@ -72,6 +130,8 @@ public class CommandService extends Service implements CommandServer.Listener, S
     @Override
     public void onSharedPreferenceChanged(SharedPreferences prefs, String key) {
         if (key == null || Settings.KEEP_CPU_AWAKE.equals(key)) applyCpuLock();
+        if (key == null || Settings.USE_SOCKET_IO.equals(key)) applyTransport();
+        if (key == null || Settings.SOCKET_IO_URL.equals(key)) restartSocketIo();
     }
 
     // Keeps Wi-Fi connected while the screen is off. The CPU lock follows the "Keep CPU awake" button: it is the biggest battery drain
