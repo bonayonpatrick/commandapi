@@ -27,10 +27,10 @@ final class FileTransfer {
     private static final String TAG = "FileTransfer";
     private static final long PROGRESS_INTERVAL_NS = TimeUnit.MILLISECONDS.toNanos(250);
 
-    private final OkHttpClient client = new OkHttpClient.Builder()
+    private final OkHttpClient client = TlsCompat.apply(new OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .writeTimeout(60, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS))
             .build();
 
     void upload(String deviceId, Socket socket, String url, File file) throws IOException {

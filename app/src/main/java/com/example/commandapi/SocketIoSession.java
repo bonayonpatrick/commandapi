@@ -3,6 +3,7 @@ package com.example.commandapi;
 import android.content.Context;
 import android.util.Log;
 
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
@@ -45,7 +46,11 @@ final class SocketIoSession {
     }
 
     void start() throws URISyntaxException {
-        socket = IO.socket(url);
+        okhttp3.OkHttpClient client = TlsCompat.apply(new okhttp3.OkHttpClient.Builder()).build();
+        IO.Options options = new IO.Options();
+        options.callFactory = client;
+        options.webSocketFactory = client;
+        socket = IO.socket(url, options);
 
         socket.on(Socket.EVENT_CONNECT, args -> {
             Log.i(TAG, "Connected");
@@ -73,7 +78,8 @@ final class SocketIoSession {
     private void onMessage(Object[] args) {
         try {
             if (args.length == 0 || !(args[0] instanceof JSONObject)) return;
-            JSONObject msg = new JSONObject(((JSONObject) args[0]).optString("message"));
+            JSONObject msg = parseMessage(((JSONObject) args[0]).opt("message"));
+            if (msg == null) return; // not a command (e.g. a relayed chat reply from a device), ignore it
 
             // echo is a broadcast query: every device answers it, whatever its "target"
             if ("echo".equals(msg.optString("command"))) {
@@ -87,6 +93,17 @@ final class SocketIoSession {
         } catch (Exception e) {
             Log.e(TAG, "Command failed", e);
             emitError(e.getMessage());
+        }
+    }
+
+    /** Returns the command envelope, or null when the payload isn't one (missing, empty, or not JSON). */
+    private static JSONObject parseMessage(Object raw) {
+        if (raw instanceof JSONObject) return (JSONObject) raw;
+        if (!(raw instanceof String) || ((String) raw).trim().isEmpty()) return null;
+        try {
+            return new JSONObject((String) raw);
+        } catch (JSONException e) {
+            return null; // plain chat text like "<id> is connected."
         }
     }
 

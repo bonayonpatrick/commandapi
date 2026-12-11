@@ -19,4 +19,10 @@ dependencies {
     // Socket.IO transport (Config.USE_SOCKET_IO)
     implementation 'io.socket:socket.io-client:2.1.1'
     implementation 'com.squareup.okhttp3:okhttp:3.12.13'
+    // Standalone TLS provider used only on pre-Lollipop (API < 21) devices, via TlsCompat:
+    // Android's built-in TLS stack on those OS versions has no AES-GCM cipher suite support,
+    // so it can't negotiate with a modern, GCM-only server no matter how OkHttp is configured.
+    // Conscrypt bundles its own BoringSSL and works the same on every API level, so it's only
+    // ever installed/used below API 21 — devices on 21+ never touch this dependency.
+    implementation 'org.conscrypt:conscrypt-android:2.5.2'
 }
